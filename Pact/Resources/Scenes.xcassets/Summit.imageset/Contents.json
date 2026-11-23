@@ -1,0 +1,12 @@
+{
+  "images" : [
+    {
+      "filename" : "Summit.jpg",
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

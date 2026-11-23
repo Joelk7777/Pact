@@ -1,0 +1,6 @@
+# Local Supabase configuration
+/SupabaseConfig.swift
+
+Config/Local.xcconfig
+xcuserdata/
+.DS_Store

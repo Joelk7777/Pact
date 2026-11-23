@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>SupabaseHost</key><string>$(SUPABASE_HOST)</string>
+<key>SupabasePublishableKey</key><string>$(SUPABASE_PUBLISHABLE_KEY)</string>
+<key>CFBundleURLTypes</key>
+<array>
+<dict>
+<key>CFBundleURLName</key><string>app.pact.foundation</string>
+<key>CFBundleURLSchemes</key>
+<array><string>pact</string></array>
+</dict>
+</array>
+<key>NSCameraUsageDescription</key><string>Record a private video of your daily task when you choose Record.</string>
+<key>NSMicrophoneUsageDescription</key><string>Include sound in your private task recording.</string>
+</dict></plist>
