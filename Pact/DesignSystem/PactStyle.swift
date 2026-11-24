@@ -37,13 +37,13 @@ extension Color {
 /// Neutral metal used by the homepage controls. Sanctuary accents stay on theme-aware surfaces.
 enum Platinum {
     static let background = Color(rgb: 0x080808)
-    static let surface = Color(rgb: 0x121212)
-    static let elevated = Color(rgb: 0x1C1C1E)
+    static let surface = Color(rgb: 0x141414)
+    static let elevated = Color(rgb: 0x1C1C1C)
     static let text = Color(rgb: 0xF5F5F5)
-    static let secondary = Color(rgb: 0xA3A3A3)
-    static let accent = Color(rgb: 0xC8CCD0)
-    static let line = Color(rgb: 0x292929)
-    static let highlight = Color(rgb: 0xE4E6E8)
+    static let secondary = Color(rgb: 0x999999)
+    static let accent = Color(rgb: 0xD9D9D9)
+    static let line = Color(rgb: 0x2A2A2A)
+    static let highlight = Color(rgb: 0xF5F5F5)
 }
 
 struct PanicChip: View {
@@ -51,19 +51,22 @@ struct PanicChip: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: "bolt")
-                    .font(.subheadline.weight(.medium))
+                Image(systemName: "bolt.fill")
+                    .font(.subheadline.weight(.semibold))
                 Text("Panic")
-                    .font(.subheadline.weight(.medium))
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
-            .foregroundStyle(Ink.text)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 44)
-            .contentShape(Capsule())
-            .overlay(Capsule().strokeBorder(Ink.line, lineWidth: 1))
+            .foregroundStyle(Platinum.text)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 52)
+            .background(Capsule().fill(Platinum.elevated))
+            .overlay(Capsule().strokeBorder(Platinum.line, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Panic")
+        .accessibilityHint("Opens coping exercises and support")
     }
 }
 

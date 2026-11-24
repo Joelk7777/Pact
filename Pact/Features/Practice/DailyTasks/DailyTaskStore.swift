@@ -98,6 +98,28 @@ extension PracticeActivity {
         }
     }
 
+    func reopen(_ id: String) async -> Bool {
+        guard !busy, isAssigned(id) else { return false }
+        if !isDone(id) { return true }
+        if preview {
+            guard var next = plan else { return false }
+            next.done.removeAll { $0.task == id }
+            return savePreview(next)
+        }
+        guard let client else { return false }
+        busy = true; defer { busy = false }
+        struct Input: Encodable { let task_key: String }
+        do {
+            plan = try await client.rpc("reopen_daily_task", params: Input(task_key: id)).execute().value
+            requests[id] = nil
+            error = nil
+            return true
+        } catch {
+            self.error = "Couldn’t uncheck this task. Check your connection, then retry."
+            return false
+        }
+    }
+
     func swap(_ id: String, avoidFromNowOn: Bool) async -> Bool {
         guard !busy, isAssigned(id), !isDone(id), swapsLeft > 0 else { return false }
         if avoidFromNowOn {

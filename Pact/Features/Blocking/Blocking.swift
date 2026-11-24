@@ -203,61 +203,40 @@ struct BlockNowBar: View {
         TimelineView(.periodic(from: .now, by: 1)) { timeline in
             let label = blocking.remainingLabel(at: timeline.date)
             Button(action: open) {
-                HStack(spacing: 14) {
+                HStack(spacing: 8) {
                     Image(systemName: "shield.fill")
-                        .font(.system(size: 26, weight: .regular))
-                        .foregroundStyle(Platinum.highlight)
-                        .frame(width: 32)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Block Now")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(Platinum.text)
+                        .font(.body.weight(.semibold))
+                    Text("Block Now")
+                        .font(.body.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    if let label {
+                        Text(label)
+                            .font(.subheadline.weight(.medium))
+                            .monospacedDigit()
                             .lineLimit(1)
-                        Text("Lock in and remove distractions.")
-                            .font(.caption)
-                            .foregroundStyle(Platinum.secondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.right")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Platinum.accent)
-                }
-                .padding(.horizontal, 22)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
-                .background {
-                    ZStack {
-                        Capsule().fill(.ultraThinMaterial)
-                        Capsule().fill(Platinum.surface.opacity(0.72))
-                        Capsule().fill(
-                            LinearGradient(
-                                colors: [Platinum.highlight.opacity(0.16), Platinum.accent.opacity(0.05)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
                     }
                 }
-                .overlay {
-                    Capsule().strokeBorder(
-                        LinearGradient(
-                            colors: [Platinum.highlight.opacity(0.55), Platinum.line.opacity(0.9)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 0.75
-                    )
-                }
-                .shadow(color: .black.opacity(0.4), radius: 16, y: 8)
+                .foregroundStyle(Platinum.background)
+                .padding(.horizontal, 18)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(Capsule().fill(Platinum.highlight))
             }
             .buttonStyle(BlockPressStyle(calm: reduceMotion))
             .accessibilityLabel("Block now")
             .accessibilityHint("Opens blocking")
-            .accessibilityValue(label ?? "Lock in and remove distractions.")
+            .accessibilityValue(blockingValue(label))
             .onChange(of: label) { _, next in if next == "0:00" { blocking.stop() } }
         }
+    }
+}
+
+private extension BlockNowBar {
+    func blockingValue(_ label: String?) -> String {
+        if let label { return "Blocking, \(label) remaining" }
+        if !blocking.supported { return "Not available on this simulator" }
+        if !blocking.authorized { return "Screen Time permission required" }
+        return "Not blocking"
     }
 }
 

@@ -47,10 +47,9 @@ struct PactShell: View {
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .layoutPriority(-1)
-                            .clipped()
                             dock(theme).fixedSize(horizontal: false, vertical: true).layoutPriority(1)
                         }
-                        .background(theme.background)
+                        .background(tab == .home ? Platinum.background : theme.background)
                         .toolbar(.hidden, for: .navigationBar)
                     }
                     .opacity(selected == tab ? 1 : 0)
@@ -89,55 +88,48 @@ struct PactShell: View {
 
     private func dock(_ theme: SanctuaryTheme) -> some View {
         VStack(spacing: 10) {
-            if selected != .home {
-                HStack {
-                    Spacer(minLength: 0)
+            if selected != .avatar {
+                HStack(spacing: 10) {
+                    BlockNowBar(blocking: blocking) { showBlocking = true }
                     PanicChip { panic = true }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 20)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
-            BlockNowBar(blocking: blocking) { showBlocking = true }
-                .padding(.horizontal, 16)
             HStack(spacing: 0) {
                 ForEach(PactTab.allCases) { tab in
                     Button { selected = tab } label: {
-                        VStack(spacing: 4) {
+                        VStack(spacing: 3) {
                             Image(systemName: tab.icon)
-                                .font(.system(size: 20, weight: selected == tab ? .semibold : .regular))
+                                .font(.system(size: 18, weight: selected == tab ? .semibold : .regular))
                             if !typeSize.isAccessibilitySize {
-                                Text(tab.rawValue).font(.caption2).lineLimit(1).minimumScaleFactor(0.8)
+                                Text(tab.rawValue)
+                                    .font(.caption2.weight(selected == tab ? .semibold : .regular))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
                             }
                         }
-                        .foregroundStyle(selected == tab ? Platinum.text : Platinum.secondary)
+                        .foregroundStyle(selected == tab ? Platinum.background : Platinum.secondary)
                         .frame(maxWidth: .infinity, minHeight: 48)
-                        .contentShape(Rectangle())
+                        .background {
+                            if selected == tab { Capsule().fill(Platinum.highlight) }
+                        }
+                        .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(tab.rawValue)
                     .accessibilityAddTraits(selected == tab ? .isSelected : [])
                 }
             }
-            .padding(.vertical, 6)
-            .padding(.horizontal, 6)
-            .background {
-                ZStack {
-                    Capsule().fill(.ultraThinMaterial)
-                    Capsule().fill(Platinum.surface.opacity(0.78))
-                }
-            }
-            .overlay(Capsule().strokeBorder(Platinum.highlight.opacity(0.16), lineWidth: 0.5))
-            .padding(.horizontal, 16)
+            .padding(4)
+            .background(Capsule().fill(Platinum.background))
+            .overlay(Capsule().strokeBorder(Platinum.line, lineWidth: 1))
+            .padding(.horizontal, 20)
         }
-        .padding(.top, 12)
+        .padding(.top, 8)
         .padding(.bottom, 6)
-        .background {
-            LinearGradient(
-                colors: [theme.background.opacity(0), theme.background],
-                startPoint: .top,
-                endPoint: .center
-            )
-            .allowsHitTesting(false)
-        }
+        .background(selected == .home ? Platinum.background : theme.background)
+        .zIndex(2)
     }
 
     private static func launchFlag(_ name: String) -> Bool {

@@ -21,15 +21,57 @@ struct PracticeState: Decodable {
     let motivation: String
     let partner: String?
     let done: [String]
+    /// Lifetime completed daily tasks. Nil when this server build does not send the count.
+    let tasksCompleted: Int?
+    /// Days in the window with a kept commitment or a setback. Open days stay out.
+    let reported: Int?
     var longestStreak: Int { longest }
     @MainActor var dailyCount: Int { DailyTaskRegistry.shared.store?.doneCount ?? 0 }
     var consistency: Int {
         guard window > 0 else { return 0 }
         return Int((Double(confirmed) / Double(window) * 100).rounded())
     }
+    /// Share of reported days that met the goal. Nil when no day in the window was reported.
+    var reportedConsistency: Int? {
+        guard let reported, reported > 0 else { return nil }
+        return Int((Double(confirmed) / Double(reported) * 100).rounded())
+    }
     let todayEntry: Entry?
     let entries: [Entry]
     let marks: [Mark]
+
+    private enum CodingKeys: String, CodingKey {
+        case today, zone, goal, reset, start, target, streak, goalDays, coins, progress
+        case longest, milestone, remaining, confirmed, window, motivation, partner, done
+        case todayEntry, entries, marks, tasksCompleted, reported
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        today = try c.decode(String.self, forKey: .today)
+        zone = try c.decode(String.self, forKey: .zone)
+        goal = try c.decode(String.self, forKey: .goal)
+        reset = try c.decode(String.self, forKey: .reset)
+        start = try c.decode(String.self, forKey: .start)
+        target = try c.decode(Int.self, forKey: .target)
+        streak = try c.decode(Int.self, forKey: .streak)
+        goalDays = try c.decode(Int.self, forKey: .goalDays)
+        coins = try c.decode(Int.self, forKey: .coins)
+        progress = try c.decode(Int.self, forKey: .progress)
+        longest = try c.decode(Int.self, forKey: .longest)
+        milestone = try c.decode(Int.self, forKey: .milestone)
+        remaining = try c.decode(Int.self, forKey: .remaining)
+        confirmed = try c.decode(Int.self, forKey: .confirmed)
+        window = try c.decode(Int.self, forKey: .window)
+        motivation = try c.decode(String.self, forKey: .motivation)
+        partner = try c.decodeIfPresent(String.self, forKey: .partner)
+        done = try c.decode([String].self, forKey: .done)
+        todayEntry = try c.decodeIfPresent(Entry.self, forKey: .todayEntry)
+        entries = try c.decode([Entry].self, forKey: .entries)
+        marks = try c.decode([Mark].self, forKey: .marks)
+        tasksCompleted = try c.decodeIfPresent(Int.self, forKey: .tasksCompleted)
+        reported = try c.decodeIfPresent(Int.self, forKey: .reported)
+    }
 }
 
 enum DayStanding {
@@ -108,7 +150,10 @@ enum PracticeDay {
         return await save("journal", day: today, request: UUID(), note: text, outcome: "setback")
     }
     func completeTask(_ id: String) async -> Bool {
-        let ok = await tasks.complete(id)
+        await setTask(id, done: true)
+    }
+    func setTask(_ id: String, done: Bool) async -> Bool {
+        let ok = done ? await tasks.complete(id) : await tasks.reopen(id)
         if ok { await refresh() }
         return ok
     }
@@ -148,6 +193,19 @@ enum PracticeDay {
         }
     }
     func refresh() async {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-sampleHome") {
+            preview = false
+            let today = PracticeDay.localKey(.now)
+            let json = """
+            {"today":"\(today)","zone":"America/New_York","goal":"abstinence","reset":"2026-11-25T05:00:00Z","start":"2026-11-01","target":7,"streak":2,"goalDays":2,"coins":40,"progress":12,"longest":14,"milestone":7,"remaining":5,"confirmed":8,"window":30,"reported":10,"motivation":"","partner":null,"tasksCompleted":37,"done":[],"todayEntry":null,"entries":[],"marks":[]}
+            """
+            state = try? JSONDecoder().decode(PracticeState.self, from: Data(json.utf8))
+            error = nil
+            await tasks.refresh(today: today)
+            return
+        }
+        #endif
         await tasks.refresh(today: today)
         guard !preview, let client else { return }
         generation += 1

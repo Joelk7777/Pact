@@ -57,6 +57,14 @@ begin
   if jsonb_array_length(s->'done') <> 1 or (s->'done'->0->>'coins')::int <> 5 then raise exception 'Duplicate reward: %', s; end if;
   if (public.practice_state()->>'coins')::int <> 5 then raise exception 'Coins mismatch after completion'; end if;
 
+  -- Unchecking removes the completion and the coins, and checking again rewards once more.
+  s := public.reopen_daily_task(t[1]);
+  if jsonb_array_length(s->'done') <> 0 then raise exception 'Task stayed done: %', s; end if;
+  if (public.practice_state()->>'coins')::int <> 0 then raise exception 'Coins remained after uncheck'; end if;
+  s := public.complete_daily_task(t[1], gen_random_uuid());
+  if jsonb_array_length(s->'done') <> 1 or (s->'done'->0->>'coins')::int <> 5 then raise exception 'Recheck failed: %', s; end if;
+  if (public.practice_state()->>'coins')::int <> 5 then raise exception 'Coins mismatch after recheck'; end if;
+
   -- Only assigned tasks can be completed.
   other := (select x from unnest(array['task.pushups','task.drink','task.sketch','task.makebed']) x where not (x = any(t)) limit 1);
   begin

@@ -116,7 +116,8 @@ struct AvatarStage:UIViewRepresentable {
     _surface.diffuse.rgb = base*tone;
     """
     func updateUIView(_ view:SCNView,context:Context) {
-        view.rendersContinuously = false
+        // Keep a light render loop while the tab is open so idle sway stays smooth.
+        view.rendersContinuously = active
         view.isPlaying = active
         guard active else { return }
         let c=context.coordinator

@@ -167,6 +167,8 @@ struct TaskDetail: View {
         .font(.headline).foregroundStyle(Ink.mint)
         .frame(maxWidth: .infinity, minHeight: 50)
         .background(Ink.mint.opacity(0.1), in: Capsule())
+      Button("Mark not done") { Task { await reopen() } }
+        .font(.subheadline).frame(minHeight: 44).disabled(locked)
     } else if !hasClip && !uploaded {
       primary(tasks.preview ? "Mark complete" : "Mark complete · +5 coins", icon: "checkmark") {
         await finish(video: false)
@@ -257,6 +259,15 @@ struct TaskDetail: View {
 
   private func reloadClip() {
     hasClip = clip.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+  }
+
+  private func reopen() async {
+    working = true
+    defer { working = false }
+    message = nil
+    if await store.setTask(task.id, done: false) == false {
+      message = tasks.error
+    }
   }
 
   private func finish(video: Bool) async {

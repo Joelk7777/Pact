@@ -73,6 +73,8 @@ begin
      and c.day between greatest((select start_day from public.profiles where id = 'b07abf11-9a61-4e46-9089-633039710001'), d - 29) and d
      and not exists (select 1 from public.daily_entries e where e.owner = c.owner and e.day = c.day and e.outcome = 'setback');
   if (s->>'confirmed')::int <> expected or (s->>'window')::int < 7 then raise exception 'Consistency % expected %', s, expected; end if;
+  if (s->>'reported')::int <> (s->>'confirmed')::int then raise exception 'Open days counted as reported %', s; end if;
+  if (s->>'tasksCompleted')::int <> 0 then raise exception 'Non-task counted as a daily task %', s; end if;
 end $$;
 reset role;
 delete from public.activity_completions
