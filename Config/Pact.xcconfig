@@ -7,7 +7,6 @@ CURRENT_PROJECT_VERSION = 1
 MARKETING_VERSION = 0.1
 GENERATE_INFOPLIST_FILE = YES
 INFOPLIST_FILE = Config/Info.plist
-INFOPLIST_KEY_UILaunchScreen_Generation = YES
 INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait
 #include? "Local.xcconfig"
 ALWAYS_SEARCH_USER_PATHS = NO

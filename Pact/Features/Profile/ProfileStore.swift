@@ -9,18 +9,35 @@ struct ProfileSnapshot: Codable {
     var remindTasks = false
     var remindMinutes = 1200
     var sanctuary = ""
+    var arrival = ""
+    var ageBand = ""
+    var guardianAck = false
+    var struggle = ""
+    var lastEpisode = ""
+    var urgeTimes: [String] = []
+    var triggers: [String] = []
+    var aim = ""
 
     private enum CodingKeys: String, CodingKey {
         case displayName, motivation, remindCheckin, remindTasks, remindMinutes, sanctuary
+        case arrival, ageBand, guardianAck, struggle, lastEpisode, urgeTimes, triggers, aim
     }
 
-    init(displayName: String = "", motivation: String = "", remindCheckin: Bool = false, remindTasks: Bool = false, remindMinutes: Int = 1200, sanctuary: String = "") {
+    init(displayName: String = "", motivation: String = "", remindCheckin: Bool = false, remindTasks: Bool = false, remindMinutes: Int = 1200, sanctuary: String = "", arrival: String = "", ageBand: String = "", guardianAck: Bool = false, struggle: String = "", lastEpisode: String = "", urgeTimes: [String] = [], triggers: [String] = [], aim: String = "") {
         self.displayName = displayName
         self.motivation = motivation
         self.remindCheckin = remindCheckin
         self.remindTasks = remindTasks
         self.remindMinutes = remindMinutes
         self.sanctuary = sanctuary
+        self.arrival = arrival
+        self.ageBand = ageBand
+        self.guardianAck = guardianAck
+        self.struggle = struggle
+        self.lastEpisode = lastEpisode
+        self.urgeTimes = urgeTimes
+        self.triggers = triggers
+        self.aim = aim
     }
 
     init(from decoder: Decoder) throws {
@@ -31,6 +48,14 @@ struct ProfileSnapshot: Codable {
         remindTasks = try values.decodeIfPresent(Bool.self, forKey: .remindTasks) ?? false
         remindMinutes = try values.decodeIfPresent(Int.self, forKey: .remindMinutes) ?? 1200
         sanctuary = try values.decodeIfPresent(String.self, forKey: .sanctuary) ?? ""
+        arrival = try values.decodeIfPresent(String.self, forKey: .arrival) ?? ""
+        ageBand = try values.decodeIfPresent(String.self, forKey: .ageBand) ?? ""
+        guardianAck = try values.decodeIfPresent(Bool.self, forKey: .guardianAck) ?? false
+        struggle = try values.decodeIfPresent(String.self, forKey: .struggle) ?? ""
+        lastEpisode = try values.decodeIfPresent(String.self, forKey: .lastEpisode) ?? ""
+        urgeTimes = try values.decodeIfPresent([String].self, forKey: .urgeTimes) ?? []
+        triggers = try values.decodeIfPresent([String].self, forKey: .triggers) ?? []
+        aim = try values.decodeIfPresent(String.self, forKey: .aim) ?? ""
     }
 
     func encode(to encoder: Encoder) throws {
@@ -41,6 +66,14 @@ struct ProfileSnapshot: Codable {
         try values.encode(remindTasks, forKey: .remindTasks)
         try values.encode(remindMinutes, forKey: .remindMinutes)
         try values.encode(sanctuary, forKey: .sanctuary)
+        try values.encode(arrival, forKey: .arrival)
+        try values.encode(ageBand, forKey: .ageBand)
+        try values.encode(guardianAck, forKey: .guardianAck)
+        try values.encode(struggle, forKey: .struggle)
+        try values.encode(lastEpisode, forKey: .lastEpisode)
+        try values.encode(urgeTimes, forKey: .urgeTimes)
+        try values.encode(triggers, forKey: .triggers)
+        try values.encode(aim, forKey: .aim)
     }
 }
 
@@ -111,12 +144,22 @@ final class ProfileStore {
     private(set) var preview = false
     private(set) var remindersActive = false
     private(set) var sanctuary: SanctuaryID = .threshold
+    private(set) var arrival = ""
+    private(set) var ageBand = ""
+    private(set) var guardianAck = false
+    private(set) var struggle = ""
+    private(set) var lastEpisode = ""
+    private(set) var urgeTimes: [String] = []
+    private(set) var triggers: [String] = []
+    private(set) var aim = ""
+    var younger: Bool { ageBand == "13_15" || ageBand == "16_17" }
+    var explicitTerms: Bool { ["18_24", "25_34", "35_plus"].contains(ageBand) }
     var error: String?
     private var client: SupabaseClient?
     private var saved = ProfileSnapshot()
     private var revision = 0
     private var sanctuaryEpoch = 0
-    private var sanctuaryRollback: SanctuaryID = .threshold
+    private var sanctuaryDirty = false
     private var write: Task<Bool, Never>?
     static let previewFile = URL.applicationSupportDirectory.appending(path: "profile-preview.json")
 
@@ -193,29 +236,108 @@ final class ProfileStore {
     }
 
     func stageSanctuary(_ id: SanctuaryID) {
-        guard id != sanctuary else { return }
         sanctuaryEpoch += 1
-        sanctuaryRollback = sanctuary
+        sanctuaryDirty = true
         sanctuary = id
         AppearanceSettings.live.sanctuary = id
     }
 
     func saveSanctuary(_ id: SanctuaryID) async -> Bool {
-        let previous = sanctuary == id ? sanctuaryRollback : sanctuary
         stageSanctuary(id)
         if preview {
             revision += 1
             let saved = await persistLatest()
-            if !saved { restoreSanctuary(previous) }
+            if saved, sanctuary == id { sanctuaryDirty = false }
             return saved
         }
         let prior = write
         let task = Task { () -> Bool in
             _ = await prior?.value
-            return await self.commitSanctuary(id, previous: previous)
+            return await self.commitSanctuary(id)
         }
         write = task
         return await task.value
+    }
+
+    func saveFocus(arrival: String, ageBand: String, guardianAck: Bool, struggle: String, lastEpisode: String, urgeTimes: [String], triggers: [String], aim: String) async -> Bool {
+        let next = (
+            arrival: Self.code(arrival, Inquiry.arrival.map(\.id)),
+            ageBand: Self.code(ageBand, ["13_15", "16_17", "18_24", "25_34", "35_plus"]),
+            guardianAck: guardianAck,
+            struggle: Self.code(struggle, Inquiry.struggle.map(\.id)),
+            lastEpisode: Self.code(lastEpisode, Inquiry.last.map(\.id)),
+            urgeTimes: urgeTimes.filter { Inquiry.times.map(\.id).contains($0) },
+            triggers: triggers.filter { Inquiry.triggers.map(\.id).contains($0) },
+            aim: Self.code(aim, Inquiry.aims.map(\.id))
+        )
+        let minor = next.ageBand == "13_15" || next.ageBand == "16_17"
+        guard !next.arrival.isEmpty, !next.aim.isEmpty, !next.urgeTimes.isEmpty, !next.triggers.isEmpty, !minor || next.guardianAck else {
+            error = minor ? "A parent or guardian needs to agree before these answers can be saved." : "Choose the answers Pact needs, or skip the optional ones."
+            return false
+        }
+        self.arrival = next.arrival
+        self.ageBand = next.ageBand
+        self.guardianAck = minor && next.guardianAck
+        self.struggle = next.struggle
+        self.lastEpisode = next.lastEpisode
+        self.urgeTimes = next.urgeTimes
+        self.triggers = next.triggers
+        self.aim = next.aim
+        if preview {
+            revision += 1
+            return await persistLatest()
+        }
+        guard let client else {
+            error = "Couldn’t save these answers. Check the connection and try again."
+            return false
+        }
+        struct Focus: Encodable {
+            let arrival, age_band, struggle_span, last_episode, aim: String
+            let guardian_ack: Bool
+            let urge_times, urge_triggers: [String]
+        }
+        do {
+            try await client.rpc("set_practice_focus", params: Focus(
+                arrival: next.arrival,
+                age_band: next.ageBand,
+                struggle_span: next.struggle,
+                last_episode: next.lastEpisode,
+                aim: next.aim,
+                guardian_ack: minor && next.guardianAck,
+                urge_times: next.urgeTimes,
+                urge_triggers: next.triggers
+            )).execute()
+            saved = snapshot
+            error = nil
+            return true
+        } catch {
+            adopt(saved)
+            self.error = "Couldn’t save these answers. Check the connection and try again."
+            return false
+        }
+    }
+
+    /// Panic leads with the redirect that matches when urges tend to show up.
+    var panicRedirects: [(title: String, detail: String)] {
+        var items = [
+            ("Take a walk", "Step outside or walk to another room."),
+            ("Drink water", "Get a glass of water and finish it."),
+            ("Do push-ups", "Do a short set, even five."),
+            ("Step away", "Leave the phone in another room for a minute.")
+        ]
+        func lead(_ title: String) {
+            guard let index = items.firstIndex(where: { $0.0 == title }) else { return }
+            let item = items.remove(at: index)
+            items.insert(item, at: 0)
+        }
+        if triggers.contains("bored") { lead("Do push-ups") }
+        if triggers.contains("stress") { lead("Take a walk") }
+        if urgeTimes.contains("night") || urgeTimes.contains("evening") { lead("Step away") }
+        if triggers.contains("phone") {
+            items.insert(("Put the phone down", "Set it face down across the room before you do anything else."), at: 0)
+        }
+        if younger { items.removeAll { $0.0 == "Do push-ups" } }
+        return Array(items.prefix(4))
     }
 
     func saveReminders(checkin: Bool, tasks: Bool, minutes: Int) async -> Bool {
@@ -279,7 +401,7 @@ final class ProfileStore {
         }
     }
 
-    private func commitSanctuary(_ id: SanctuaryID, previous: SanctuaryID) async -> Bool {
+    private func commitSanctuary(_ id: SanctuaryID) async -> Bool {
         do {
             guard let client, let owner = client.auth.currentUser?.id else { throw ProfileSaveError.signedOut }
             struct Patch: Encodable { let sanctuary_theme: String }
@@ -290,26 +412,43 @@ final class ProfileStore {
                 .execute()
                 .value
             if rows.isEmpty { throw ProfileSaveError.notSaved }
-            sanctuary = id
-            saved.sanctuary = id.rawValue
-            AppearanceSettings.live.sanctuary = id
-            error = nil
+            if sanctuary == id {
+                saved.sanctuary = id.rawValue
+                sanctuaryDirty = false
+                error = nil
+            }
             return true
         } catch {
-            restoreSanctuary(previous)
-            self.error = "Couldn’t save your Sanctuary. Check the connection and try again."
+            if sanctuary == id {
+                self.error = "Couldn’t sync your Sanctuary. It’s still applied on this iPhone."
+            }
             return false
         }
     }
 
-    private func restoreSanctuary(_ id: SanctuaryID) {
-        sanctuary = id
-        saved.sanctuary = id.rawValue
-        AppearanceSettings.live.sanctuary = id
+    private var snapshot: ProfileSnapshot {
+        ProfileSnapshot(
+            displayName: displayName, motivation: motivation, remindCheckin: remindCheckin, remindTasks: remindTasks,
+            remindMinutes: remindMinutes, sanctuary: sanctuary.rawValue, arrival: arrival, ageBand: ageBand,
+            guardianAck: guardianAck, struggle: struggle, lastEpisode: lastEpisode, urgeTimes: urgeTimes, triggers: triggers, aim: aim)
     }
 
-    private var snapshot: ProfileSnapshot {
-        ProfileSnapshot(displayName: displayName, motivation: motivation, remindCheckin: remindCheckin, remindTasks: remindTasks, remindMinutes: remindMinutes, sanctuary: sanctuary.rawValue)
+    static func rememberPreview(_ draft: JourneyDraft) {
+        var stored = (try? Data(contentsOf: previewFile)).flatMap { try? JSONDecoder().decode(ProfileSnapshot.self, from: $0) } ?? ProfileSnapshot()
+        stored.arrival = draft.arrival
+        stored.ageBand = ["13_15", "16_17", "18_24", "25_34", "35_plus"].contains(draft.ageBand) ? draft.ageBand : ""
+        stored.guardianAck = draft.guardianAck
+        stored.struggle = draft.struggle
+        stored.lastEpisode = draft.lastEpisode
+        stored.urgeTimes = draft.urgeTimes
+        stored.triggers = draft.triggers
+        stored.aim = draft.aim
+        try? FileManager.default.createDirectory(at: previewFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? JSONEncoder().encode(stored).write(to: previewFile, options: [.atomic, .completeFileProtection])
+    }
+
+    private static func code(_ value: String, _ allowed: [String]) -> String {
+        allowed.contains(value) ? value : ""
     }
 
     private func adopt(_ stored: ProfileSnapshot, sanctuaryEpoch captured: Int? = nil) {
@@ -318,7 +457,15 @@ final class ProfileStore {
         remindCheckin = stored.remindCheckin
         remindTasks = stored.remindTasks
         remindMinutes = stored.remindMinutes
-        let keepChoice = captured != nil && captured != sanctuaryEpoch
+        arrival = stored.arrival
+        ageBand = stored.ageBand
+        guardianAck = stored.guardianAck
+        struggle = stored.struggle
+        lastEpisode = stored.lastEpisode
+        urgeTimes = stored.urgeTimes
+        triggers = stored.triggers
+        aim = stored.aim
+        let keepChoice = sanctuaryDirty || (captured != nil && captured != sanctuaryEpoch)
         if !keepChoice {
             let chosen = SanctuaryID(rawValue: stored.sanctuary)
             if let chosen {
@@ -353,13 +500,16 @@ private struct ProfileRecord: Decodable {
     let sanctuary_theme: String?
     let remind_checkin, remind_tasks: Bool
     let remind_minutes: Int
+    let arrival, age_band, struggle_span, last_episode, aim: String?
+    let guardian_ack: Bool?
+    let urge_times, urge_triggers: [String]?
 }
 
 extension ProfileStore {
     fileprivate func loadProfile(_ client: SupabaseClient) async throws -> ProfileSnapshot {
         do {
             let row: ProfileRecord = try await client.from("profiles")
-                .select("display_name,motivation,remind_checkin,remind_tasks,remind_minutes,sanctuary_theme")
+                .select("display_name,motivation,remind_checkin,remind_tasks,remind_minutes,sanctuary_theme,arrival,age_band,guardian_ack,struggle_span,last_episode,urge_times,urge_triggers,aim")
                 .single().execute().value
             return ProfileSnapshot(
                 displayName: row.display_name,
@@ -367,7 +517,15 @@ extension ProfileStore {
                 remindCheckin: row.remind_checkin,
                 remindTasks: row.remind_tasks,
                 remindMinutes: row.remind_minutes,
-                sanctuary: row.sanctuary_theme ?? "")
+                sanctuary: row.sanctuary_theme ?? "",
+                arrival: row.arrival ?? "",
+                ageBand: row.age_band ?? "",
+                guardianAck: row.guardian_ack ?? false,
+                struggle: row.struggle_span ?? "",
+                lastEpisode: row.last_episode ?? "",
+                urgeTimes: row.urge_times ?? [],
+                triggers: row.urge_triggers ?? [],
+                aim: row.aim ?? "")
         } catch {
             struct Legacy: Decodable {
                 let display_name, motivation: String

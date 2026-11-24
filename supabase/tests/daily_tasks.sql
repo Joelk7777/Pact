@@ -34,9 +34,9 @@ end $$;
 
 reset role;
 do $$ begin
-  if (select count(distinct l.category) from pact_private.daily_task_library() l
-      where l.task = any(array(select jsonb_array_elements_text(current_setting('pact.user2_tasks')::jsonb)))) <> 3
-  then raise exception 'Tasks are not from three categories'; end if;
+  if jsonb_array_length(current_setting('pact.user2_tasks')::jsonb) <> 3 then
+    raise exception 'Expected three daily tasks';
+  end if;
   if (select count(*) from pact_private.daily_task_library()) <> 57 then raise exception 'Unexpected library size'; end if;
 end $$;
 set local role authenticated;

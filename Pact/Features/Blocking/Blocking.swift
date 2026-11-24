@@ -198,34 +198,76 @@ enum BlockLength: Int, CaseIterable, Identifiable {
 struct BlockNowBar: View {
     @Bindable var blocking: Blocking
     var open: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { timeline in
             let label = blocking.remainingLabel(at: timeline.date)
             Button(action: open) {
-                HStack(spacing: 12) {
-                    Image(systemName: blocking.enforcing ? "shield.lefthalf.filled" : "shield")
-                        .font(.body.weight(.semibold)).foregroundStyle(Ink.mint)
-                        .frame(width: 32, height: 32)
-                        .background(Ink.mint.opacity(0.12), in: Circle())
+                HStack(spacing: 14) {
+                    Image(systemName: "shield.fill")
+                        .font(.system(size: 26, weight: .regular))
+                        .foregroundStyle(Platinum.highlight)
+                        .frame(width: 32)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(blocking.enforcing ? "Blocking Active" : "Block Now")
-                            .font(.subheadline.weight(.semibold)).lineLimit(1)
-                        Text(label ?? blocking.idleSubtitle)
-                            .font(.caption2).foregroundStyle(Ink.muted).lineLimit(1)
+                        Text("Block Now")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Platinum.text)
+                            .lineLimit(1)
+                        Text("Lock in and remove distractions.")
+                            .font(.caption)
+                            .foregroundStyle(Platinum.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
-                    Spacer(minLength: 4)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Platinum.accent)
                 }
-                .padding(.leading, 10).padding(.trailing, 16).padding(.vertical, 8)
-                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                .background(Ink.surface, in: Capsule())
-                .overlay(Capsule().strokeBorder(.white.opacity(0.09)))
+                .padding(.horizontal, 22)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
+                .background {
+                    ZStack {
+                        Capsule().fill(.ultraThinMaterial)
+                        Capsule().fill(Platinum.surface.opacity(0.72))
+                        Capsule().fill(
+                            LinearGradient(
+                                colors: [Platinum.highlight.opacity(0.16), Platinum.accent.opacity(0.05)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                    }
+                }
+                .overlay {
+                    Capsule().strokeBorder(
+                        LinearGradient(
+                            colors: [Platinum.highlight.opacity(0.55), Platinum.line.opacity(0.9)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 0.75
+                    )
+                }
+                .shadow(color: .black.opacity(0.4), radius: 16, y: 8)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(blocking.enforcing ? "Blocking active" : "Block now")
-            .accessibilityHint("Opens blocking setup")
-            .accessibilityValue(label ?? blocking.idleSubtitle)
+            .buttonStyle(BlockPressStyle(calm: reduceMotion))
+            .accessibilityLabel("Block now")
+            .accessibilityHint("Opens blocking")
+            .accessibilityValue(label ?? "Lock in and remove distractions.")
             .onChange(of: label) { _, next in if next == "0:00" { blocking.stop() } }
         }
+    }
+}
+
+private struct BlockPressStyle: ButtonStyle {
+    var calm: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !calm ? 0.985 : 1)
+            .opacity(configuration.isPressed ? 0.92 : 1)
+            .animation(calm ? nil : .easeOut(duration: 0.16), value: configuration.isPressed)
     }
 }
 

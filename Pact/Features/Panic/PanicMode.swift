@@ -14,12 +14,8 @@ struct PanicMode: View {
     @State private var started: Date? = .now
     @State private var elapsed: TimeInterval = 0
     @State private var redirect: String?
-    private let redirects = [
-        ("Take a walk", "Step outside or walk to another room."),
-        ("Drink water", "Get a glass of water and finish it."),
-        ("Do push-ups", "Do a short set, even five."),
-        ("Step away", "Leave the phone in another room for a minute.")
-    ]
+    @State private var session: Exercise?
+    private var redirects: [(String, String)] { profile.panicRedirects }
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.25)) { clock in
             let remaining = breathRemaining(at: clock.date)
@@ -32,8 +28,14 @@ struct PanicMode: View {
                     }
                     breath(remaining: remaining, at: clock.date)
                     why
-                    energy
-                    reach
+                    if profile.triggers.contains("alone") {
+                        reach
+                        energy
+                    } else {
+                        energy
+                        reach
+                    }
+                    moreTime
                 }
                 .padding(24)
                 .padding(.bottom, 28)
@@ -53,6 +55,12 @@ struct PanicMode: View {
         .sheet(isPresented: $editingPartner) {
             NavigationStack { PartnerScreen() }
                 .presentationBackground(Ink.night)
+        }
+        .fullScreenCover(item: $session) { exercise in
+            ExerciseSession(exercise: exercise, calm: calm)
+        }
+        .onChange(of: session) { _, next in
+            if next != nil { pause() }
         }
     }
 
@@ -156,5 +164,19 @@ struct PanicMode: View {
                 Button("Choose in Profile") { editingPartner = true }.buttonStyle(.bordered)
             }
         }
+    }
+
+    private var moreTime: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Need a little more time?")
+                .font(.title2).fontDesign(.serif)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Try one of these exercises. Stay as long as you need.")
+                .font(.body)
+                .foregroundStyle(Ink.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            ExerciseLibrary(intro: nil) { session = $0 }
+        }
+        .padding(.top, 8)
     }
 }

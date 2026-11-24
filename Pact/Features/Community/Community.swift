@@ -81,6 +81,7 @@ struct ChatLine: Decodable, Identifiable {
 }
 
 struct CommunityScreen: View {
+  var sanctuary: SanctuaryID
   @Environment(Journey.self) var journey
   @Environment(\.scenePhase) var phase
   @State private var store = CommunityStore()
@@ -112,7 +113,7 @@ struct CommunityScreen: View {
           }
         }
       }.padding(24)
-    }.background(Ink.night).refreshable { await store.refresh() }
+    }.background(sanctuary.theme.background).refreshable { await store.refresh() }
       .task(id: phase) {
         if phase == .active {
           store.client = journey.confirmed ? journey.client : nil

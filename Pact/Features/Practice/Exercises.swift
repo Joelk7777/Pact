@@ -157,11 +157,15 @@ enum Exercise: String, CaseIterable, Identifiable {
 }
 
 struct ExerciseLibrary: View {
+    var intro: String? = "Guided sessions for a calmer mind. No recording and no coins, just a few quiet minutes."
     let start: (Exercise) -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            Text("Guided sessions for a calmer mind. No recording and no coins, just a few quiet minutes.")
-                .font(.subheadline).foregroundStyle(Ink.muted)
+            if let intro {
+                Text(intro)
+                    .font(.subheadline).foregroundStyle(Ink.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(Exercise.Group.allCases, id: \.self) { group in
                 VStack(alignment: .leading, spacing: 10) {
                     SectionCaption(text: group.rawValue)

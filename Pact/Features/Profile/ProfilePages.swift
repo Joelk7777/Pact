@@ -143,6 +143,7 @@ struct PrivacyScreen: View {
 struct CommitmentsScreen: View {
     @Environment(Journey.self) private var journey
     @Environment(PracticeStore.self) private var store
+    @Environment(ProfileStore.self) private var profile
     @State private var image: UIImage?
     @State private var failed = false
     @State private var attempt = 0
@@ -156,6 +157,7 @@ struct CommitmentsScreen: View {
                 VStack(alignment: .leading, spacing: 14) {
                     SectionCaption(text: journey.preview ? "Preview account" : "Your pact")
                     Text(promise).font(.title2).fontDesign(.serif).fixedSize(horizontal: false, vertical: true)
+                    PactTermsList(explicit: profile.explicitTerms)
                     if !intention.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("What you’re changing").font(.caption).foregroundStyle(Ink.muted)
@@ -206,7 +208,7 @@ struct CommitmentsScreen: View {
                     .font(.footnote)
                     .foregroundStyle(Ink.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                if journey.draft.adult {
+                if journey.draft.sealed {
                     SettingsGroup(title: "On this iPhone") {
                         fact("Goal", journey.draft.goal == "abstinence" ? "Quit" : "Cut back")
                         SettingsDivider()
@@ -542,7 +544,7 @@ struct HelpScreen: View {
     var body: some View {
         ProfilePage(title: "Help & Support") {
             help("Check in", "Open Home and check in for today. Your streak and coins come from completed check-ins.")
-            help("Panic and your why", "Panic is available on every tab. The words you save in My Why appear there.")
+            help("Panic and your why", "Panic is above Block Now on every tab except Home. The words you save in My Why appear there.")
             help("Blocking", "Block Now and Blocking Preferences use the same Screen Time selection on this iPhone. A simulator can’t enforce it.")
             help("Recordings", "Videos you record on a task stay on this iPhone. Open Private Task Recordings to play or delete them.")
             help("Preview", "Preview lets you look around without an account. It doesn’t save to Pact or open anyone else’s information.")
@@ -567,7 +569,7 @@ struct TermsScreen: View {
                 .foregroundStyle(Ink.muted)
                 .fixedSize(horizontal: false, vertical: true)
             section("Account", "Sign-in is Apple. Pact doesn’t store a password.")
-            section("Saved to your account", "Your display name, motivation, reminder choices, Sanctuary, commitment, signature, and practice entries belong to your account.")
+            section("Saved to your account", "Your display name, motivation, reminder choices, Sanctuary, commitment, signature, and practice entries belong to your account. Onboarding answers are short codes: why you came, an age range, and what tends to make urges stronger. Pact does not store a written history of the habit.")
             section("Kept on this iPhone", "Task videos, the Block Now selection, and Reduce Motion stay on the device.")
             section("Reminders", "Pact schedules a check-in or task reminder only after you allow notifications.")
             section("Deletion", "Deleting your account removes the account and its personal records. Messages already kept as moderation evidence can remain without your account attached.")
@@ -588,6 +590,8 @@ struct AboutScreen: View {
     var body: some View {
         ProfilePage(title: "About Pact") {
             VStack(alignment: .leading, spacing: 8) {
+                PactLogo(size: 72)
+                    .padding(.bottom, 8)
                 Text("Pact").font(.title.weight(.semibold))
                 Text("A private commitment, kept on your terms.")
                     .font(.body)

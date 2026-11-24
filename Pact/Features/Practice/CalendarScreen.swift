@@ -3,6 +3,7 @@ import SwiftUI
 struct DayChoice: Identifiable { let id: String }
 
 struct CalendarScreen: View {
+    var sanctuary: SanctuaryID
     @Environment(PracticeStore.self) var store
     @State private var selected: String?
     @State private var editing: DayChoice?
@@ -20,59 +21,61 @@ struct CalendarScreen: View {
     }
     var body: some View {
         ScrollView {
-            VStack(alignment:.leading,spacing:18) {
-                header
-                PactPanel { grid }
-                details
-                PracticeStatus()
-            }.padding(.horizontal,20).padding(.top,12).padding(.bottom,28)
+            VStack(alignment: .leading, spacing: 0) {
+                monthHeader
+                grid.padding(.top, 18)
+                dayPage.padding(.top, 22)
+                PracticeStatus().padding(.top, 24)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 28)
         }
         .scrollIndicators(.hidden)
-        .safeAreaInset(edge:.top,spacing:0) {
-            Color.clear.frame(height:0).background(Ink.night.ignoresSafeArea(edges:.top))
+        .background(sanctuary.theme.background)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            Color.clear.frame(height: 0).background(Ink.night.ignoresSafeArea(edges: .top))
         }
-        .sheet(item:$editing) { DayEditor(day:$0.id) }
-        .confirmationDialog("Delete this entry?",isPresented:$deleting,titleVisibility:.visible) {
-            Button("Delete entry",role:.destructive) {
+        .sheet(item: $editing) { DayEditor(day: $0.id) }
+        .confirmationDialog("Delete this entry?", isPresented: $deleting, titleVisibility: .visible) {
+            Button("Delete entry", role: .destructive) {
                 let target = day
-                Task { deleteFailed = !(await store.deleteEntry(day:target)) }
+                Task { deleteFailed = !(await store.deleteEntry(day: target)) }
             }
         } message: { Text(deleteMessage) }
-        .sensoryFeedback(.selection,trigger:day)
+        .sensoryFeedback(.selection, trigger: day)
     }
 
     private var deleteMessage: String {
         store.preview ? "This removes the note from this iPhone." : "This clears the note and goal reflection for this day. Check-ins and earned coins stay."
     }
 
-    private var header: some View {
-        VStack(alignment:.leading,spacing:6) {
-            HStack {
-                SectionCaption(text:"Calendar")
-                Spacer()
-                Button { editing = DayChoice(id:day) } label: {
-                    Image(systemName:"plus").font(.system(size:16,weight:.bold)).foregroundStyle(Ink.night)
-                        .frame(width:36,height:36).background(Ink.mint,in:Circle())
-                        .frame(width:44,height:44).contentShape(Circle())
-                }.buttonStyle(.plain)
-                .accessibilityLabel(store.entry(on:day) == nil ? "Add entry for \(PracticeDay.long(day))" : "Edit entry for \(PracticeDay.long(day))")
-            }
-            HStack(spacing:6) {
-                Text(PracticeDay.monthName(first)).font(.largeTitle).fontDesign(.serif).lineLimit(1).minimumScaleFactor(0.7)
-                Spacer()
-                ForEach([-1,1],id:\.self) { offset in
-                    let next = cal.date(byAdding:.month,value:offset,to:first)!
-                    Button { shift(to:next) } label: {
-                        Image(systemName:offset < 0 ? "chevron.left":"chevron.right").font(.subheadline.weight(.semibold))
-                            .frame(width:36,height:36).background(Ink.surface,in:Circle())
-                            .frame(width:44,height:44).contentShape(Circle())
-                    }.buttonStyle(.plain)
-                    .disabled(offset > 0 && PracticeDay.key(next) > store.today)
-                    .opacity(offset > 0 && PracticeDay.key(next) > store.today ? 0.35 : 1)
-                    .accessibilityLabel(offset < 0 ? "Previous month":"Next month")
-                }
-            }
+    private var monthHeader: some View {
+        HStack(alignment: .center, spacing: 4) {
+            Text(PracticeDay.monthName(first))
+                .font(.largeTitle)
+                .fontDesign(.serif)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+            Spacer(minLength: 8)
+            monthShift(-1)
+            monthShift(1)
         }
+    }
+
+    private func monthShift(_ offset: Int) -> some View {
+        let next = cal.date(byAdding: .month, value: offset, to: first)!
+        let blocked = offset > 0 && PracticeDay.key(next) > store.today
+        return Button { shift(to: next) } label: {
+            Image(systemName: offset < 0 ? "chevron.left" : "chevron.right")
+                .font(.body.weight(.semibold))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(blocked)
+        .opacity(blocked ? 0.3 : 1)
+        .accessibilityLabel(offset < 0 ? "Previous month" : "Next month")
     }
 
     private func shift(to next:Date) {
@@ -82,136 +85,204 @@ struct CalendarScreen: View {
     }
 
     private var grid: some View {
-        let offset = (cal.component(.weekday,from:first)+5)%7
-        let days = cal.range(of:.day,in:.month,for:first)!.count
-        return VStack(spacing:10) {
-            HStack(spacing:0) {
-                ForEach(Array(["M","T","W","T","F","S","S"].enumerated()),id:\.offset) { _,letter in
-                    Text(letter).font(.caption2.weight(.semibold)).foregroundStyle(Ink.muted).frame(maxWidth:.infinity)
-                }
-            }.accessibilityHidden(true)
-            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:0),count:7),spacing:4) {
-                ForEach(0..<(offset+days),id:\.self) { index in
-                    if index < offset { Color.clear.frame(height:46) } else { dayCell(index-offset+1) }
+        let offset = (cal.component(.weekday, from: first) + 5) % 7
+        let days = cal.range(of: .day, in: .month, for: first)!.count
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
+        return VStack(spacing: 8) {
+            LazyVGrid(columns: columns, spacing: 0) {
+                ForEach(Array(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].enumerated()), id: \.offset) { _, name in
+                    Text(name)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Ink.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 18)
                 }
             }
-            VStack(alignment:.leading,spacing:6) {
-                HStack(spacing:14) {
-                    legend(Circle().fill(Ink.mint).frame(width:5,height:5),"Kept")
-                    legend(Capsule().fill(Ink.muted).frame(width:8,height:3),"Relapse")
-                    Spacer(minLength:0)
+            .accessibilityHidden(true)
+            LazyVGrid(columns: columns, spacing: 2) {
+                ForEach(0..<(offset + days), id: \.self) { index in
+                    if index < offset {
+                        Color.clear.frame(height: 44)
+                    } else {
+                        dayCell(index - offset + 1)
+                    }
                 }
-                HStack(spacing:14) {
-                    legend(Circle().stroke(Ink.muted,lineWidth:1).frame(width:5,height:5),"No check-in")
-                    legend(RoundedRectangle(cornerRadius:3).stroke(Ink.mint.opacity(0.8),lineWidth:1).frame(width:8,height:8),"Today")
-                    Spacer(minLength:0)
-                }
-            }.padding(.top,4).accessibilityHidden(true)
+            }
         }
     }
 
-    private func legend(_ mark:some View,_ title:String) -> some View {
-        HStack(spacing:5) { mark; Text(title).font(.caption2).foregroundStyle(Ink.muted) }
-    }
-
-    private func dayCell(_ d:Int) -> some View {
-        let key = PracticeDay.key(cal.date(byAdding:.day,value:d-1,to:first)!)
-        let standing = store.standing(on:key)
+    private func dayCell(_ d: Int) -> some View {
+        let key = PracticeDay.key(cal.date(byAdding: .day, value: d - 1, to: first)!)
+        let standing = store.standing(on: key)
         let chosen = key == day, current = key == store.today, future = key > store.today
-        let hasNote = store.entry(on:key) != nil
-        return Button { withAnimation(.snappy(duration:0.22)) { selected = key } } label: {
-            VStack(spacing:4) {
-                Text(String(d)).font(.callout.weight(chosen || current ? .semibold : .regular)).monospacedDigit()
-                    .foregroundStyle(chosen ? Ink.night : future ? Ink.muted.opacity(0.4) : Ink.text)
-                HStack(spacing:3) {
-                    if !future {
-                        switch standing {
-                        case .success: Circle().fill(chosen ? Ink.night : Ink.mint).frame(width:5,height:5)
-                        case .relapse: Capsule().fill(chosen ? Ink.night : Ink.muted).frame(width:8,height:3)
-                        case .open: Circle().stroke(chosen ? Ink.night.opacity(0.45) : Ink.muted.opacity(0.7),lineWidth:1).frame(width:5,height:5)
-                        }
+        let hasNote = store.entry(on: key) != nil
+        return Button {
+            withAnimation(.snappy(duration: 0.22)) { selected = key }
+        } label: {
+            VStack(spacing: 3) {
+                ZStack {
+                    if chosen {
+                        Circle().fill(Ink.mint)
+                    } else if current {
+                        Circle().strokeBorder(Ink.mint, lineWidth: 1.5)
                     }
-                    if hasNote { Capsule().fill(chosen ? Ink.night.opacity(0.7) : Ink.muted).frame(width:7,height:3) }
-                }.frame(height:5)
+                    Text(String(d))
+                        .font(.callout.weight(chosen || current ? .semibold : .regular))
+                        .monospacedDigit()
+                        .minimumScaleFactor(0.6)
+                        .lineLimit(1)
+                        .foregroundStyle(chosen ? Ink.onAccent : future ? Ink.muted.opacity(0.4) : Ink.text)
+                }
+                .frame(width: 32, height: 32)
+                dayMark(standing: standing, hasNote: hasNote, future: future)
+                    .frame(height: 4)
+                    .opacity(chosen ? 0 : 1)
             }
-            .frame(maxWidth:.infinity).frame(height:46)
-            .background {
-                if chosen { RoundedRectangle(cornerRadius:14).fill(Ink.mint).frame(width:42) }
-                else if current { RoundedRectangle(cornerRadius:14).strokeBorder(Ink.mint.opacity(0.55)).frame(width:42) }
-            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
             .contentShape(Rectangle())
-        }.buttonStyle(.plain).disabled(future)
+        }
+        .buttonStyle(.plain)
+        .disabled(future)
         .accessibilityLabel(PracticeDay.long(key))
-        .accessibilityValue([statusLine(key), hasNote ? "Has reflection" : nil].compactMap { $0 }.joined(separator:", "))
+        .accessibilityValue([statusLine(key), hasNote ? "Has reflection" : nil].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
-    private var details: some View {
-        let entry = store.entry(on:day)
-        let done = store.activities(on:day)
+    @ViewBuilder
+    private func dayMark(standing: DayStanding, hasNote: Bool, future: Bool) -> some View {
+        if future {
+            Color.clear
+        } else {
+            switch standing {
+            case .success:
+                Circle().fill(Ink.mint).frame(width: 4, height: 4)
+            case .relapse:
+                Capsule().fill(Ink.muted).frame(width: 8, height: 2)
+            case .open where hasNote:
+                Circle().strokeBorder(Ink.muted, lineWidth: 1).frame(width: 4, height: 4)
+            default:
+                Color.clear
+            }
+        }
+    }
+
+    private var dayPage: some View {
+        let entry = store.entry(on: day)
+        let done = store.activities(on: day)
         let tasks = PracticeActivity.daily.filter { done.contains($0.id) }.count
-        return PactPanel {
-            VStack(alignment:.leading,spacing:16) {
-                VStack(alignment:.leading,spacing:4) {
-                    HStack {
-                        SectionCaption(text:day == store.today ? "Today" : "Selected day")
-                        Spacer()
-                        Label(store.preview ? "On this iPhone" : "Synced",systemImage:store.preview ? "iphone" : "checkmark.icloud")
-                            .font(.caption2.weight(.semibold)).foregroundStyle(store.preview ? Ink.muted : Ink.mint)
-                            .padding(.horizontal,9).padding(.vertical,5).background(Ink.raised.opacity(0.6),in:Capsule())
+        let completed = PracticeActivity.catalog.filter { $0.id != "checkin" && done.contains($0.id) }
+        let note = entry?.note ?? ""
+        return VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(day == store.today ? "Today" : PracticeDay.long(day))
+                            .font(.title2)
+                            .fontDesign(.serif)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if day == store.today {
+                            Text(PracticeDay.long(day))
+                                .font(.subheadline)
+                                .foregroundStyle(Ink.muted)
+                        }
                     }
-                    Text(PracticeDay.long(day)).font(.title2).fontDesign(.serif)
+                    Spacer(minLength: 8)
+                    Button { editing = DayChoice(id: day) } label: {
+                        Text(entry == nil ? "Add note" : "Edit")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Ink.mint)
+                            .frame(minHeight: 44)
+                            .fixedSize()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(entry == nil ? "Add entry for \(PracticeDay.long(day))" : "Edit entry for \(PracticeDay.long(day))")
                 }
                 if store.preview {
                     Text("Preview mode. Notes are saved only on this iPhone and aren’t linked to an account. Check-ins and tasks are tracked after you sign in.")
-                        .font(.footnote).foregroundStyle(Ink.muted).fixedSize(horizontal:false,vertical:true)
+                        .font(.footnote)
+                        .foregroundStyle(Ink.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                VStack(alignment:.leading,spacing:6) {
-                    Text(statusLine(day)).font(.headline).foregroundStyle(store.standing(on:day) == .success ? Ink.mint : Ink.text)
-                    Text(outcomeText(entry?.outcome)).font(.caption).foregroundStyle(Ink.muted)
-                }
-                VStack(alignment:.leading,spacing:8) {
-                    Text("Tasks").font(.subheadline.weight(.semibold))
-                    let completed = PracticeActivity.catalog.filter { $0.id != "checkin" && done.contains($0.id) }
-                    if store.preview || store.state == nil {
-                        Text(store.preview ? "Tasks appear after you sign in." : "—").font(.callout).foregroundStyle(Ink.muted)
-                    } else if completed.isEmpty {
-                        Text("No tasks completed.").font(.callout).foregroundStyle(Ink.muted)
-                    } else {
-                        ForEach(completed) { activity in
-                            Label(activity.title, systemImage: activity.icon).font(.callout)
-                        }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(statusLine(day))
+                        .font(.headline)
+                        .foregroundStyle(store.standing(on: day) == .success ? Ink.mint : Ink.text)
+                    if entry?.outcome == "aligned" {
+                        Text("Goal-aligned day").font(.subheadline).foregroundStyle(Ink.muted)
                     }
-                    Text("\(tasks)/\(PracticeActivity.daily.count) daily tasks").font(.caption).foregroundStyle(Ink.muted)
-                }
-                VStack(alignment:.leading,spacing:10) {
-                    Text("Reflection").font(.subheadline.weight(.semibold))
-                    if let note = entry?.note, !note.isEmpty {
-                        Text(note).font(.body).foregroundStyle(Ink.text).fixedSize(horizontal:false,vertical:true)
-                            .frame(maxWidth:.infinity,alignment:.leading).padding(14)
-                            .background(Ink.night.opacity(0.55),in:RoundedRectangle(cornerRadius:18))
-                    } else {
-                        Text("Nothing written for this day.").font(.callout).foregroundStyle(Ink.muted)
-                    }
-                    HStack(spacing:10) {
-                        Button { editing = DayChoice(id:day) } label: {
-                            Label(entry == nil ? "Add note" : "Edit",systemImage:entry == nil ? "plus" : "pencil")
-                                .font(.subheadline.weight(.semibold)).padding(.horizontal,16).frame(minHeight:40)
-                                .foregroundStyle(Ink.mint).background(Ink.mint.opacity(0.12),in:Capsule())
-                        }.buttonStyle(.plain)
-                        if entry != nil {
-                            Button { deleting = true } label: {
-                                Label("Delete",systemImage:"trash").font(.subheadline.weight(.semibold)).padding(.horizontal,16).frame(minHeight:40)
-                                    .foregroundStyle(.red.opacity(0.85)).background(Ink.raised.opacity(0.6),in:Capsule())
-                            }.buttonStyle(.plain).disabled(store.busy)
-                        }
-                    }
-                    if deleteFailed { Text("Couldn’t delete this entry. Check your connection and retry.").font(.footnote).foregroundStyle(Ink.muted) }
                 }
             }
+
+            VStack(alignment: .leading, spacing: 10) {
+                if !note.isEmpty {
+                    Text("Reflection").font(.headline)
+                    Text(note)
+                        .font(.body)
+                        .lineSpacing(4)
+                        .foregroundStyle(Ink.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    Text("Nothing written for this day.")
+                        .font(.body)
+                        .foregroundStyle(Ink.muted)
+                }
+                if entry != nil {
+                    Button { deleting = true } label: {
+                        Text("Delete")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.red.opacity(0.9))
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(store.busy)
+                }
+                if deleteFailed {
+                    Text("Couldn’t delete this entry. Check your connection and retry.")
+                        .font(.footnote)
+                        .foregroundStyle(Ink.muted)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Tasks").font(.headline)
+                    Spacer(minLength: 8)
+                    if !store.preview, store.state != nil, !PracticeActivity.daily.isEmpty {
+                        Text("\(tasks) of \(PracticeActivity.daily.count)")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(Ink.muted)
+                    }
+                }
+                if store.preview || store.state == nil {
+                    Text(store.preview ? "Tasks appear after you sign in." : "—")
+                        .font(.body)
+                        .foregroundStyle(Ink.muted)
+                } else if completed.isEmpty {
+                    Text("No tasks completed.")
+                        .font(.body)
+                        .foregroundStyle(Ink.muted)
+                } else {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(completed) { activity in
+                            HStack(spacing: 12) {
+                                Image(systemName: activity.icon)
+                                    .font(.body)
+                                    .foregroundStyle(Ink.mint)
+                                    .frame(width: 22)
+                                Text(activity.title).font(.body)
+                            }
+                        }
+                    }
+                }
+            }
+
         }
-        .animation(.snappy(duration:0.22),value:day)
-        .onChange(of:day) { deleteFailed = false }
+        .animation(.snappy(duration: 0.22), value: day)
+        .onChange(of: day) { deleteFailed = false }
     }
 
     private func statusLine(_ key: String) -> String {
@@ -226,13 +297,6 @@ struct CalendarScreen: View {
         }
     }
 
-    private func outcomeText(_ outcome:String?) -> String {
-        switch outcome {
-        case "aligned": "Goal-aligned day"
-        case "setback": "Setback recorded"
-        default: "Not recorded"
-        }
-    }
 }
 
 struct DayEditor: View {

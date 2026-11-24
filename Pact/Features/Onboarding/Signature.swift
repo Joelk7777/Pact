@@ -1,51 +1,11 @@
 import SwiftUI
 import PencilKit
 
-struct SignatureCard: View {
-    @Binding var ink: Data
-    @Binding var canvasWidth: Double
-    @Binding var canvasHeight: Double
-    @Binding var drawing: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: "pencil.tip")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Ink.stroke.opacity(0.8))
-                SectionCaption(text: "Sign your pact")
-                Spacer(minLength: 8)
-                Button("Clear") { ink = Data() }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(ink.isEmpty ? Ink.muted.opacity(0.45) : Ink.muted)
-                    .disabled(ink.isEmpty)
-                    .accessibilityLabel("Clear signature")
-            }
-            ZStack(alignment: .bottom) {
-                InkPad(ink: $ink, canvasWidth: $canvasWidth, canvasHeight: $canvasHeight, drawing: $drawing, accent: Ink.mint, paper: Ink.card)
-                Rectangle()
-                    .fill(Ink.line)
-                    .frame(height: 1)
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, 28)
-                    .allowsHitTesting(false)
-            }
-            .frame(height: 148)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
-        .padding(16)
-        .background(Ink.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
-    }
-}
-
 struct InkPad: UIViewRepresentable {
     @Binding var ink: Data
     @Binding var canvasWidth: Double
     @Binding var canvasHeight: Double
     @Binding var drawing: Bool
-    var accent: Color
-    var paper: Color
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -90,13 +50,10 @@ struct InkPad: UIViewRepresentable {
 
     func makeUIView(context: Context) -> SignatureCanvas {
         let canvas = SignatureCanvas()
-        canvas.overrideUserInterfaceStyle = .dark
-        canvas.tool = PKInkingTool(.pen, color: UIColor(accent), width: 2.6)
-        canvas.backgroundColor = UIColor(paper)
-        canvas.isOpaque = true
+        applyAppearance(canvas)
         canvas.drawingPolicy = .anyInput
         canvas.isScrollEnabled = false
-        if let stored = try? PKDrawing(data: ink) { canvas.drawing = stored }
+        if let stored = try? PKDrawing(data: ink) { canvas.drawing = whitened(stored) }
         canvas.delegate = context.coordinator
         canvas.onLayout = { context.coordinator.fit($0) }
         canvas.accessibilityLabel = "Signature area"
@@ -105,10 +62,23 @@ struct InkPad: UIViewRepresentable {
 
     func updateUIView(_ canvas: SignatureCanvas, context: Context) {
         context.coordinator.parent = self
-        canvas.tool = PKInkingTool(.pen, color: UIColor(accent), width: 2.6)
-        canvas.backgroundColor = UIColor(paper)
+        applyAppearance(canvas)
         if ink.isEmpty, !canvas.drawing.strokes.isEmpty { canvas.drawing = PKDrawing() }
         context.coordinator.fit(canvas)
+    }
+
+    /// Dark mode inverts PencilKit ink, so a white pen draws black. A light canvas keeps the stroke white on black paper.
+    private func applyAppearance(_ canvas: SignatureCanvas) {
+        canvas.overrideUserInterfaceStyle = .light
+        canvas.backgroundColor = .black
+        canvas.isOpaque = true
+        canvas.tool = PKInkingTool(.pen, color: .white, width: 3.2)
+    }
+
+    private func whitened(_ drawing: PKDrawing) -> PKDrawing {
+        PKDrawing(strokes: drawing.strokes.map { stroke in
+            PKStroke(ink: PKInk(.pen, color: .white), path: stroke.path, transform: stroke.transform, mask: stroke.mask)
+        })
     }
 }
 
@@ -133,6 +103,45 @@ final class SignatureCanvas: PKCanvasView {
                 return
             }
             view = current.superview
+        }
+    }
+}
+
+/// A short confirmation after the signature, then the account or the home screen.
+struct SealConfirmation: View {
+    var signed: Bool
+    var drawing: PKDrawing
+    var calm: Bool
+    var done: () -> Void
+    @State private var shown = false
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.94).ignoresSafeArea()
+            VStack(spacing: 18) {
+                if signed, !drawing.strokes.isEmpty {
+                    SignatureMark(drawing: drawing, color: .white)
+                        .frame(height: 88)
+                        .opacity(shown ? 1 : 0)
+                        .scaleEffect(shown || calm ? 1 : 0.96)
+                }
+                Capsule()
+                    .fill(Platinum.accent)
+                    .frame(width: shown || calm ? 64 : 10, height: 1.5)
+                Text("Sealed.")
+                    .font(.system(size: 34, weight: .regular, design: .serif))
+                    .opacity(shown || calm ? 1 : 0)
+            }
+            .foregroundStyle(.white)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Your pact is sealed")
+        .onAppear {
+            withAnimation(.easeOut(duration: calm ? 0.15 : 0.45)) { shown = true }
+            Task {
+                try? await Task.sleep(for: calm ? .milliseconds(420) : .milliseconds(1100))
+                done()
+            }
         }
     }
 }
@@ -168,13 +177,13 @@ struct PactSealCeremony: View {
     var calm: Bool
     var begin: () -> Void
     @State private var started = Date.now
-    @State private var revealButton = false
+    @State private var sealed = false
     @State private var began = false
     @State private var faded = false
 
     var body: some View {
         ZStack {
-            Ink.night.ignoresSafeArea()
+            Color.black.ignoresSafeArea()
             if calm || !signed {
                 quiet
             } else {
@@ -188,11 +197,13 @@ struct PactSealCeremony: View {
             if calm || !signed {
                 withAnimation(.easeInOut(duration: calm ? 0.2 : 0.45)) { faded = true }
             }
-            try? await Task.sleep(for: .seconds(calm || !signed ? 0.55 : 3.35))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeInOut(duration: calm ? 0.15 : 0.35)) { revealButton = true }
+            try? await Task.sleep(for: .seconds(calm || !signed ? 1.4 : 4.2))
+            guard !Task.isCancelled, !began else { return }
+            sealed = true
+            began = true
+            begin()
         }
-        .sensoryFeedback(.success, trigger: revealButton)
+        .sensoryFeedback(.success, trigger: sealed)
     }
 
     private var quiet: some View {
@@ -201,7 +212,6 @@ struct PactSealCeremony: View {
             sealMark.opacity(faded ? 1 : 0)
             sealedCopy.opacity(faded ? 1 : 0)
             Spacer()
-            journeyButton
         }
         .padding(.horizontal, 26)
         .padding(.bottom, 12)
@@ -233,7 +243,6 @@ struct PactSealCeremony: View {
             }
             .padding(.top, 8)
             Spacer(minLength: 8)
-            journeyButton
         }
         .padding(.horizontal, 26)
         .padding(.bottom, 12)
@@ -330,29 +339,6 @@ struct PactSealCeremony: View {
                 .multilineTextAlignment(.center)
         }
         .accessibilityElement(children: .combine)
-    }
-
-    private var journeyButton: some View {
-        Button {
-            guard !began else { return }
-            began = true
-            begin()
-        } label: {
-            HStack {
-                Text("Continue").font(.headline)
-                Spacer()
-                Image(systemName: "arrow.right")
-            }
-            .padding(.horizontal, 22)
-            .frame(minHeight: 54)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(Ink.night)
-        .background(Ink.mint, in: Capsule())
-        .opacity(revealButton ? 1 : 0)
-        .disabled(!revealButton || began)
-        .accessibilityHidden(!revealButton)
     }
 
     private func smooth(_ time: Double, _ start: Double, _ end: Double) -> Double {

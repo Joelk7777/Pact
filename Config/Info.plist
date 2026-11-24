@@ -10,6 +10,12 @@
 <array><string>pact</string></array>
 </dict>
 </array>
+<key>UILaunchScreen</key>
+<dict>
+<key>UIColorName</key><string>LaunchBackground</string>
+<key>UIImageName</key><string>PactMark</string>
+<key>UIImageRespectsSafeAreaInsets</key><false/>
+</dict>
 <key>NSCameraUsageDescription</key><string>Record a private video of your daily task when you choose Record.</string>
 <key>NSMicrophoneUsageDescription</key><string>Include sound in your private task recording.</string>
 </dict></plist>

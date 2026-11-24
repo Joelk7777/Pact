@@ -22,9 +22,35 @@ struct AccountInput {
     }
 }
 
+/// Sign up or log in, in the same black world as the rest of onboarding.
+struct AccountScreen: View {
+    @Bindable var journey: Journey
+    var logIn: Bool
+    var back: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            OnboardingBar(back: back)
+                .padding(.horizontal, 14)
+                .allowsHitTesting(!journey.busy)
+            ScrollView {
+                AccountGate(journey: journey, logIn: logIn)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 24)
+                    .padding(.bottom, 24)
+            }
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .foregroundStyle(.white)
+        .tint(.white)
+        .background(Color.black.ignoresSafeArea())
+    }
+}
+
 struct AccountGate: View {
     @Bindable var journey: Journey
-    @State private var mode = Mode.join
+    @State private var mode: Mode
     @State private var name = ""
     @State private var email = ""
     @State private var password = ""
@@ -35,15 +61,20 @@ struct AccountGate: View {
     private enum Mode { case join, enter, reset }
     private enum Field { case name, email, password, confirm }
 
+    init(journey: Journey, logIn: Bool = false) {
+        self.journey = journey
+        _mode = State(initialValue: logIn ? .enter : .join)
+    }
+
     private var signedIn: Bool { journey.client?.auth.currentSession != nil }
     private var noteColor: Color { Color(red: 0.93, green: 0.55, blue: 0.52) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text(title).font(.system(size: 34, weight: .regular, design: .serif))
+            Text(title).font(.system(size: 38, weight: .regular, design: .serif)).tracking(-1)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            Text(subtitle).font(.subheadline).foregroundStyle(Ink.muted)
+            Text(subtitle).font(.subheadline).foregroundStyle(.white.opacity(0.62))
                 .fixedSize(horizontal: false, vertical: true)
             if journey.recovering {
                 passwordFields(new: true)
@@ -64,13 +95,11 @@ struct AccountGate: View {
                         .font(.subheadline).frame(minHeight: 44).disabled(journey.busy)
                 }
                 apple
-                Button("Preview Sanctuary without an account") {
+                Button("Look around without an account") {
                     journey.preview = true
-                    journey.draft.moment = .entrance
+                    journey.enter()
                 }
                 .font(.footnote).frame(minHeight: 44).disabled(journey.busy)
-                Text("Preview stays on this iPhone. It isn’t an account and never shows someone else’s Pact.")
-                    .font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
             }
             if let fieldError {
                 Text(fieldError).font(.footnote).foregroundStyle(noteColor).fixedSize(horizontal: false, vertical: true)
@@ -89,7 +118,7 @@ struct AccountGate: View {
         if journey.recovering { return "Choose a new password." }
         if signedIn { return journey.confirmed ? "Your Pact is ready." : "Save your Pact." }
         switch mode {
-        case .join: return "Create your Pact."
+        case .join: return "Create your account."
         case .enter: return "Welcome back."
         case .reset: return "Reset your password."
         }
@@ -100,7 +129,7 @@ struct AccountGate: View {
         if signedIn && journey.confirmed { return "Your saved commitment, streak, and settings are on this account." }
         if signedIn { return "This keeps the pact already on this iPhone. It doesn’t start onboarding over." }
         switch mode {
-        case .join: return journey.confirmEmail ? "Use your email. Pact sends a confirmation link before the account can sign in." : "Use your email and a password of at least 8 characters."
+        case .join: return journey.confirmEmail ? "Save your pact to an account. We’ll email you a link to confirm it." : "Save your pact to an account."
         case .enter: return "Log in to the Pact you already keep."
         case .reset: return "We’ll email a link that opens Pact so you can choose a new password."
         }
@@ -125,9 +154,9 @@ struct AccountGate: View {
     private func modeButton(_ label: String, _ next: Mode) -> some View {
         Button { switchMode(next) } label: {
             Text(label).font(.subheadline.weight(.semibold))
-                .foregroundStyle(mode == next ? Ink.mint : Ink.muted)
+                .foregroundStyle(mode == next ? Color.white : Color.white.opacity(0.5))
                 .padding(.bottom, 6)
-                .overlay(alignment: .bottom) { Rectangle().fill(mode == next ? Ink.mint : .clear).frame(height: 1) }
+                .overlay(alignment: .bottom) { Rectangle().fill(mode == next ? Color.white : .clear).frame(height: 1) }
                 .frame(minHeight: 44)
         }
         .buttonStyle(.plain)
@@ -144,7 +173,7 @@ struct AccountGate: View {
 
     private func credential(title: String, text: Binding<String>, field: Field, type: UITextContentType, keyboard: UIKeyboardType = .default) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.6))
             TextField(title, text: text)
                 .textContentType(type)
                 .keyboardType(keyboard)
@@ -152,7 +181,7 @@ struct AccountGate: View {
                 .autocorrectionDisabled()
                 .focused($focused, equals: field)
                 .padding(16)
-                .background(Ink.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(Color(white: 0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.08)))
         }
     }
@@ -166,12 +195,12 @@ struct AccountGate: View {
 
     private func secret(_ title: String, text: Binding<String>, field: Field, type: UITextContentType) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.6))
             SecureField(title, text: text)
                 .textContentType(type)
                 .focused($focused, equals: field)
                 .padding(16)
-                .background(Ink.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(Color(white: 0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.08)))
         }
     }
@@ -181,14 +210,14 @@ struct AccountGate: View {
             HStack {
                 Text(label).font(.headline)
                 Spacer()
-                if journey.busy { ProgressView().tint(Ink.night) }
+                if journey.busy { ProgressView().tint(.black) }
                 else { Image(systemName: "arrow.right") }
             }
-            .padding(.horizontal, 22).frame(minHeight: 54).contentShape(Rectangle())
+            .padding(.horizontal, 22).frame(minHeight: 56).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(Ink.night)
-        .background(Ink.mint, in: Capsule())
+        .foregroundStyle(.black)
+        .background(.white, in: Capsule())
         .disabled(journey.busy)
         .opacity(journey.busy ? 0.7 : 1)
     }
@@ -196,11 +225,11 @@ struct AccountGate: View {
     private var signedInActions: some View {
         VStack(alignment: .leading, spacing: 12) {
             if journey.confirmed {
-                submit("Enter My Sanctuary") { journey.enter() }
-            } else if journey.draft.adult {
+                submit("Open Pact") { journey.enter() }
+            } else if journey.draft.sealed {
                 submit("Save my Pact") { Task { await journey.saveCurrentPact() } }
             } else {
-                submit("Choose your goal") { journey.draft.moment = .goal }
+                submit("Make your Pact") { journey.draft.moment = .commitment }
             }
         }
     }
@@ -214,14 +243,6 @@ struct AccountGate: View {
             .frame(height: 54)
             .clipShape(Capsule())
             .disabled(journey.busy)
-        } else if journey.appleReady == false {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Continue with Apple isn’t available yet.").font(.subheadline.weight(.semibold))
-                Text("Enable the Apple provider in Supabase Auth for bundle ID app.pact.foundation. In Apple Developer, turn on Sign in with Apple for that App ID. Supabase also needs the Services ID, Team ID, Key ID, and the Sign in with Apple private key. Pact shows the Apple button after that provider is enabled.")
-                    .font(.caption).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(16)
-            .background(Ink.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
 

@@ -35,7 +35,7 @@ extension PracticeActivity {
     private var requests = [String: UUID]()
     private var generation = 0
 
-    var tasks: [DailyTask] { plan?.tasks.compactMap(TaskLibrary.task) ?? [] }
+    var tasks: [DailyTask] { Array((plan?.tasks.compactMap(TaskLibrary.task) ?? []).prefix(3)) }
     var doneCount: Int { tasks.filter { isDone($0.id) }.count }
     var swapsLeft: Int { DailyPlan.swapLimit - (plan?.swaps ?? 0) }
     func isAssigned(_ id: String) -> Bool { plan?.tasks.contains(id) == true }

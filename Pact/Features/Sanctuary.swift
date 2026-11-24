@@ -2,16 +2,16 @@ import SwiftUI
 
 struct SanctuaryArtwork: View {
     var artwork: String
+    var alignment: Alignment = .center
     var body: some View {
-        GeometryReader { frame in
-            Image(artwork)
-                .resizable()
-                .scaledToFill()
-                .frame(width: frame.size.width, height: frame.size.height)
-                .clipped()
-        }
-        .id(artwork)
-        .accessibilityHidden(true)
+        Image(artwork)
+            .resizable()
+            .scaledToFill()
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+            .clipped()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .id(artwork)
     }
 }
 
@@ -86,6 +86,7 @@ struct SanctuaryOptionCard: View {
                     .blur(radius: selected ? 2 : 0)
                     .opacity(calm ? 0 : 1)
             }
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(theme.name). \(theme.detail)")
@@ -137,60 +138,11 @@ struct SanctuaryHomePreview: View {
     }
 }
 
-struct SanctuaryPortrait: View {
-    var theme: SanctuaryTheme
-
-    var body: some View {
-        SanctuaryArtwork(artwork: theme.artwork)
-            .id(theme.id)
-            .transition(.opacity)
-            .frame(height: 280)
-            .frame(maxWidth: .infinity)
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
-            .accessibilityElement()
-            .accessibilityLabel(theme.name)
-    }
-}
-
-struct SanctuaryIntroAtmosphere: View {
-    @Environment(\.accessibilityReduceMotion) private var reduce
-    @Environment(AppearanceSettings.self) private var appearance
-    @State private var shown = false
-
-    var body: some View {
-        let theme = appearance.theme
-        ZStack {
-            theme.background
-            RadialGradient(
-                colors: [theme.accent.opacity(0.26), theme.accent.opacity(0.06), .clear],
-                center: UnitPoint(x: 0.78, y: -0.05),
-                startRadius: 12,
-                endRadius: 380)
-            RadialGradient(
-                colors: [theme.accent.opacity(0.10), .clear],
-                center: UnitPoint(x: 0.08, y: 0.92),
-                startRadius: 8,
-                endRadius: 240)
-        }
-        .opacity(shown ? 1 : 0)
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-        .onAppear {
-            withAnimation(.easeInOut(duration: reduce || appearance.reduceMotion ? 0.15 : 0.7)) {
-                shown = true
-            }
-        }
-    }
-}
-
 struct SanctuarySettingsScreen: View {
     @Environment(Journey.self) private var journey
     @Environment(ProfileStore.self) private var profile
     @Environment(AppearanceSettings.self) private var appearance
     @Environment(\.accessibilityReduceMotion) private var reduce
-    @State private var saving = false
     @State private var message: String?
 
     private var calm: Bool { reduce || appearance.reduceMotion }
@@ -203,7 +155,6 @@ struct SanctuarySettingsScreen: View {
                 .fixedSize(horizontal: false, vertical: true)
             SanctuaryChooser(selected: appearance.sanctuary, calm: calm, choose: select)
             SanctuaryHomePreview(theme: appearance.theme)
-            if saving { ProgressView().frame(maxWidth: .infinity) }
             if let message {
                 Text(message).font(.footnote).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
             }
@@ -211,18 +162,14 @@ struct SanctuarySettingsScreen: View {
     }
 
     private func select(_ id: SanctuaryID) {
-        guard id != appearance.sanctuary, !saving else { return }
+        guard id != appearance.sanctuary else { return }
         profile.stageSanctuary(id)
         journey.draft.sanctuary = id
-        saving = true
         message = nil
         Task {
             let ok = await profile.saveSanctuary(id)
-            saving = false
-            if !ok {
-                journey.draft.sanctuary = appearance.sanctuary
-                message = profile.error ?? "Couldn’t save your Sanctuary."
-            }
+            guard appearance.sanctuary == id, !ok else { return }
+            message = profile.error ?? "Couldn’t sync your Sanctuary. It’s still applied on this iPhone."
         }
     }
 }

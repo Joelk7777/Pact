@@ -188,11 +188,11 @@ enum TaskLibrary {
         return plan.count == 3 ? plan : pick(day: day, excluded: [])
     }
 
+    /// A stable shuffle for the day: three tasks, and a different three tomorrow.
     static func pick(day: String, excluded: Set<String>) -> [String] {
-        let ranked = all.filter { !excluded.contains($0.id) }.sorted { rank(day, $0.id) < rank(day, $1.id) }
-        var winners = [DailyTask]()
-        for task in ranked where !winners.contains(where: { $0.category == task.category }) { winners.append(task) }
-        return Array(winners.prefix(3).map(\.id))
+        let open = all.filter { !excluded.contains($0.id) }
+        let pool = open.count >= 3 ? open : all
+        return Array(pool.sorted { rank(day, $0.id) < rank(day, $1.id) }.prefix(3).map(\.id))
     }
 
     private static func rank(_ day: String, _ id: String) -> UInt64 {

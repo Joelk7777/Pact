@@ -5,7 +5,20 @@ import CryptoKit
 import Supabase
 
 enum Moment: Int, Codable, CaseIterable {
-    case welcome = 0, introduction, commitment, reveal, avatar, guide, goal, account, entrance, sanctuaryIntro, sanctuaryChoice
+    /// Welcome, seven questions, the cinematic line, the signature, then the account.
+    case welcome = 0, interview = 11, bridge = 12, commitment = 2, account = 7
+
+    /// Drafts saved on retired screens resume on the closest step in the current flow.
+    init(stored: Int) {
+        switch stored {
+        case Moment.welcome.rawValue: self = .welcome
+        case Moment.interview.rawValue: self = .interview
+        case Moment.bridge.rawValue, 3: self = .bridge
+        case Moment.commitment.rawValue, 1: self = .commitment
+        case Moment.account.rawValue, 4, 5, 6, 8, 9, 10: self = .account
+        default: self = .welcome
+        }
+    }
 }
 
 struct JourneyDraft: Codable {
@@ -20,30 +33,57 @@ struct JourneyDraft: Codable {
     var start = Date.now
     var target = 4
     var zone = TimeZone.current.identifier
-    var adult = false
     var owner: UUID?
     var name = ""
     var sanctuary = SanctuaryID.threshold
+    /// Index into the current question list. Sensitive answers stay codes, not a written history.
+    var inquiry = 0
+    var arrival = ""
+    var ageBand = ""
+    var guardianAck = false
+    var struggle = ""
+    var lastEpisode = ""
+    var urgeTimes: [String] = []
+    var triggers: [String] = []
+    var aim = ""
 
-    private enum CodingKeys: String, CodingKey {
-        case moment, ink, inkWidth, inkHeight, intention, sealed, sealedOn, goal, start, target, zone, adult, owner, name, sanctuary
+    var younger: Bool { ageBand == "13_15" || ageBand == "16_17" }
+    /// Explicit wording only after an adult age range. Skipped or younger answers stay general.
+    var explicitTerms: Bool { ["18_24", "25_34", "35_plus"].contains(ageBand) }
+    var readyToSign: Bool {
+        !arrival.isEmpty && !aim.isEmpty && ageBand != "under13" && !ageBand.isEmpty && (!younger || guardianAck)
+    }
+    /// What the first saved goal should be. The server applies the same rule.
+    var practiceGoal: String { (aim == "fewer" || aim == "steadier") ? "reduction" : "abstinence" }
+    var practiceTarget: Int {
+        switch aim {
+        case "fewer": 3
+        case "steadier": 5
+        case "clearer": 4
+        case "stop": 7
+        default: target
+        }
     }
 
-    init(moment: Moment = .welcome, ink: Data = Data(), goal: String = "abstinence", start: Date = .now, target: Int = 4, zone: String = TimeZone.current.identifier, adult: Bool = false, owner: UUID? = nil, name: String = "") {
+    private enum CodingKeys: String, CodingKey {
+        case moment, ink, inkWidth, inkHeight, intention, sealed, sealedOn, goal, start, target, zone, owner, name, sanctuary
+        case inquiry, arrival, ageBand, guardianAck, struggle, lastEpisode, urgeTimes, triggers, aim
+    }
+
+    init(moment: Moment = .welcome, ink: Data = Data(), goal: String = "abstinence", start: Date = .now, target: Int = 4, zone: String = TimeZone.current.identifier, owner: UUID? = nil, name: String = "") {
         self.moment = moment
         self.ink = ink
         self.goal = goal
         self.start = start
         self.target = target
         self.zone = zone
-        self.adult = adult
         self.owner = owner
         self.name = name
     }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        moment = try values.decodeIfPresent(Moment.self, forKey: .moment) ?? .welcome
+        moment = Moment(stored: try values.decodeIfPresent(Int.self, forKey: .moment) ?? 0)
         ink = try values.decodeIfPresent(Data.self, forKey: .ink) ?? Data()
         inkWidth = try values.decodeIfPresent(Double.self, forKey: .inkWidth) ?? 0
         inkHeight = try values.decodeIfPresent(Double.self, forKey: .inkHeight) ?? 0
@@ -54,10 +94,18 @@ struct JourneyDraft: Codable {
         start = try values.decodeIfPresent(Date.self, forKey: .start) ?? .now
         target = try values.decodeIfPresent(Int.self, forKey: .target) ?? 4
         zone = try values.decodeIfPresent(String.self, forKey: .zone) ?? TimeZone.current.identifier
-        adult = try values.decodeIfPresent(Bool.self, forKey: .adult) ?? false
         owner = try values.decodeIfPresent(UUID.self, forKey: .owner)
         name = try values.decodeIfPresent(String.self, forKey: .name) ?? ""
         sanctuary = SanctuaryID(stored: try values.decodeIfPresent(String.self, forKey: .sanctuary))
+        inquiry = try values.decodeIfPresent(Int.self, forKey: .inquiry) ?? 0
+        arrival = try values.decodeIfPresent(String.self, forKey: .arrival) ?? ""
+        ageBand = try values.decodeIfPresent(String.self, forKey: .ageBand) ?? ""
+        guardianAck = try values.decodeIfPresent(Bool.self, forKey: .guardianAck) ?? false
+        struggle = try values.decodeIfPresent(String.self, forKey: .struggle) ?? ""
+        lastEpisode = try values.decodeIfPresent(String.self, forKey: .lastEpisode) ?? ""
+        urgeTimes = try values.decodeIfPresent([String].self, forKey: .urgeTimes) ?? []
+        triggers = try values.decodeIfPresent([String].self, forKey: .triggers) ?? []
+        aim = try values.decodeIfPresent(String.self, forKey: .aim) ?? ""
     }
 
     func encode(to encoder: Encoder) throws {
@@ -73,10 +121,18 @@ struct JourneyDraft: Codable {
         try values.encode(start, forKey: .start)
         try values.encode(target, forKey: .target)
         try values.encode(zone, forKey: .zone)
-        try values.encode(adult, forKey: .adult)
         try values.encodeIfPresent(owner, forKey: .owner)
         try values.encode(name, forKey: .name)
         try values.encode(sanctuary.rawValue, forKey: .sanctuary)
+        try values.encode(inquiry, forKey: .inquiry)
+        try values.encode(arrival, forKey: .arrival)
+        try values.encode(ageBand, forKey: .ageBand)
+        try values.encode(guardianAck, forKey: .guardianAck)
+        try values.encode(struggle, forKey: .struggle)
+        try values.encode(lastEpisode, forKey: .lastEpisode)
+        try values.encode(urgeTimes, forKey: .urgeTimes)
+        try values.encode(triggers, forKey: .triggers)
+        try values.encode(aim, forKey: .aim)
     }
 }
 
@@ -121,7 +177,7 @@ final class Journey {
             confirmed = false
             preview = false
             draft = JourneyDraft()
-            home = false
+            setHome(false)
             AppearanceSettings.live.sanctuary = .threshold
         } catch {
             if (error as NSError).code != ASAuthorizationError.canceled.rawValue {
@@ -144,7 +200,7 @@ final class Journey {
             confirmed = false
             preview = false
             draft = JourneyDraft()
-            home = false
+            setHome(false)
             AppearanceSettings.live.sanctuary = .threshold
         } catch {
             // The SDK clears its local session before attempting remote revocation.
@@ -153,7 +209,7 @@ final class Journey {
                 confirmed = false
                 preview = false
                 draft = JourneyDraft()
-                home = false
+                setHome(false)
                 AppearanceSettings.live.sanctuary = .threshold
                 message = "Signed out on this iPhone. Remote session revocation could not be confirmed."
             } else { message = "Couldn’t sign out. Please try again." }
@@ -185,7 +241,7 @@ final class Journey {
                 guard change.event == .passwordRecovery else { continue }
                 recovering = true
                 preview = false
-                home = false
+                setHome(false)
                 draft.moment = .account
             }
         }
@@ -223,7 +279,7 @@ final class Journey {
         PactReminders.clear()
         preview = false
         confirmed = false
-        home = false
+        setHome(false)
         draft.moment = .account
     }
 
@@ -304,13 +360,13 @@ final class Journey {
             authFeedback = "Sign in before saving your Pact."
             return
         }
-        guard draft.adult else { draft.moment = .goal; return }
+        guard draft.sealed else { draft.moment = .commitment; return }
         busy = true
         authFeedback = nil
         defer { busy = false }
         do {
             try await load(id, client)
-            if !confirmed && !home { draft.moment = .goal }
+            if !confirmed && !home { draft.moment = .commitment }
         } catch {
             authFeedback = Self.authMessage(error)
         }
@@ -321,36 +377,35 @@ final class Journey {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-previewSanctuary") {
             preview = true
-            home = true
+            setHome(true)
             AppearanceSettings.live.sanctuary = draft.sanctuary
             return
         }
         if ProcessInfo.processInfo.arguments.contains("-showAccount") {
             persistDraft = false
             preview = false
-            home = false
+            setHome(false)
             draft.moment = .account
             return
         }
         if let moment = Self.debugMoment {
             persistDraft = false
             preview = false
-            home = false
+            setHome(false)
             draft.moment = moment
-            AppearanceSettings.live.sanctuary = draft.sanctuary
+            draft.sanctuary = AppearanceSettings.live.sanctuary
             return
         }
         #endif
         guard let client, client.auth.currentSession != nil else {
             AppearanceSettings.live.sanctuary = draft.sanctuary
-            if draft.moment == .entrance { draft.moment = .account }
             return
         }
         do {
             let user = try await client.auth.session.user.id
             try await load(user, client)
             if recovering {
-                home = false
+                setHome(false)
                 draft.moment = .account
             }
         } catch { draft.moment = .account; message = "Reconnect to restore your Pact." }
@@ -366,10 +421,10 @@ final class Journey {
             }
             confirmed = true
             if recovering {
-                home = false
+                setHome(false)
                 draft.moment = .account
             } else {
-                home = true
+                setHome(true)
                 draft = JourneyDraft()
             }
             return
@@ -377,7 +432,7 @@ final class Journey {
         if draft.owner != nil && draft.owner != id { draft = JourneyDraft() }
         draft.owner = id
         AppearanceSettings.live.sanctuary = draft.sanctuary
-        if draft.adult && draft.moment == .account { try await finish(id, client) }
+        if draft.sealed && draft.moment == .account { try await finish(id, client) }
     }
 
     private func continueAfterSession(_ session: Session, _ client: SupabaseClient) async throws {
@@ -387,10 +442,16 @@ final class Journey {
         }
         try await load(session.user.id, client)
         if recovering {
-            home = false
+            setHome(false)
             draft.moment = .account
         } else if !confirmed && !home {
-            draft.moment = .goal
+            if draft.sealed {
+                draft.moment = .account
+            } else if draft.readyToSign {
+                draft.moment = .commitment
+            } else {
+                draft.moment = .interview
+            }
         }
     }
 
@@ -447,7 +508,14 @@ final class Journey {
 
     private func finish(_ id: UUID, _ client: SupabaseClient) async throws {
         guard !confirmed else { return }
-        struct Values: Encodable { let goal, start_day, reward_zone, intention, sanctuary: String; let weekly_target: Int; let signed: Bool }
+        struct Values: Encodable {
+            let goal, start_day, reward_zone, intention, sanctuary: String
+            let weekly_target: Int
+            let signed: Bool
+            let arrival, age_band, struggle_span, last_episode, aim: String?
+            let guardian_ack: Bool
+            let urge_times, urge_triggers: [String]
+        }
         let signed = !draft.ink.isEmpty
         if signed {
             let drawing = try PKDrawing(data:draft.ink)
@@ -459,7 +527,22 @@ final class Journey {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier:"en_US_POSIX"); formatter.timeZone = TimeZone(identifier:draft.zone); formatter.dateFormat = "yyyy-MM-dd"
         let intention = Self.storedIntention(draft.intention)
-        let values = Values(goal: draft.goal, start_day: formatter.string(from: draft.start), reward_zone: draft.zone, intention: intention, sanctuary: draft.sanctuary.rawValue, weekly_target: draft.target, signed: signed)
+        let values = Values(
+            goal: draft.readyToSign ? draft.practiceGoal : draft.goal,
+            start_day: formatter.string(from: draft.start),
+            reward_zone: draft.zone,
+            intention: intention,
+            sanctuary: draft.sanctuary.rawValue,
+            weekly_target: draft.readyToSign ? draft.practiceTarget : draft.target,
+            signed: signed,
+            arrival: draft.arrival.isEmpty ? nil : draft.arrival,
+            age_band: ["13_15", "16_17", "18_24", "25_34", "35_plus"].contains(draft.ageBand) ? draft.ageBand : nil,
+            struggle_span: draft.struggle.isEmpty ? nil : draft.struggle,
+            last_episode: draft.lastEpisode.isEmpty ? nil : draft.lastEpisode,
+            aim: draft.aim.isEmpty ? nil : draft.aim,
+            guardian_ack: draft.guardianAck,
+            urge_times: draft.urgeTimes,
+            urge_triggers: draft.triggers)
         do {
             try await client.rpc("finish_onboarding", params: values).execute()
         } catch {
@@ -469,7 +552,7 @@ final class Journey {
         AppearanceSettings.live.sanctuary = draft.sanctuary
         await applyName(id, client)
         confirmed = true
-        draft.moment = .entrance
+        enter()
     }
 
     struct PactRecord: Decodable {
@@ -513,19 +596,26 @@ final class Journey {
     private static var debugMoment: Moment? {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-onboardingWelcome") { return .welcome }
-        if args.contains("-onboardingIntention") { return .introduction }
+        if args.contains("-onboardingQuestions") { return .interview }
+        if args.contains("-onboardingBridge") { return .bridge }
         if args.contains("-onboardingPact") { return .commitment }
-        if args.contains("-onboardingSanctuary") { return .sanctuaryChoice }
-        if args.contains("-onboardingSanctuaryIntro") { return .sanctuaryIntro }
-        if args.contains("-onboardingEntrance") { return .entrance }
+        if args.contains("-onboardingHero") { return .bridge }
+        if args.contains("-onboardingTour") { return .account }
+        if args.contains("-onboardingAccount") { return .account }
         return nil
     }
     #endif
 
     func enter() {
         guard confirmed || preview else { return }
-        home = true
+        if preview { ProfileStore.rememberPreview(draft) }
+        setHome(true)
         if confirmed { draft = JourneyDraft() }
+    }
+
+    private func setHome(_ value: Bool) {
+        let reduce = AppearanceSettings.live.reduceMotion || UIAccessibility.isReduceMotionEnabled
+        withAnimation(.easeInOut(duration: reduce ? 0.15 : 0.65)) { home = value }
     }
 }
 

@@ -41,21 +41,22 @@ struct SanctuaryTheme: Equatable, Identifiable {
 
     static func == (lhs: SanctuaryTheme, rhs: SanctuaryTheme) -> Bool { lhs.id == rhs.id }
 
+    /// Default visual direction: Midnight Platinum. Other sanctuaries keep their own accents.
     static let threshold = SanctuaryTheme(
         id: .threshold,
         name: "The Threshold",
         meaning: "New beginnings.",
         detail: "Every journey begins with a single step.",
         artwork: "Threshold",
-        background: Color(rgb: 0x090B0A),
-        surface: Color(rgb: 0x1B211E),
-        accent: Color(rgb: 0xA7D9C4),
-        text: Color(rgb: 0xF1F3F2),
-        muted: Color(rgb: 0x919E97),
-        border: Color(rgb: 0x35413B),
-        raised: Color(rgb: 0x303735),
-        card: Color(rgb: 0x171C1A),
-        onAccent: Color(rgb: 0x090B0A))
+        background: Color(rgb: 0x080808),
+        surface: Color(rgb: 0x121212),
+        accent: Color(rgb: 0xC8CCD0),
+        text: Color(rgb: 0xF5F5F5),
+        muted: Color(rgb: 0xA3A3A3),
+        border: Color(rgb: 0x292929),
+        raised: Color(rgb: 0x1C1C1E),
+        card: Color(rgb: 0x121212),
+        onAccent: Color(rgb: 0x080808))
 
     static let summit = SanctuaryTheme(
         id: .summit,

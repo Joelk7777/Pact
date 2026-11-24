@@ -135,6 +135,8 @@ struct ProfileScreen: View {
                 SettingsDivider()
                 SettingsLink(icon: "heart", title: "My Why", detail: profile.hasWhy ? "Saved" : "Add") { MotivationScreen() }
                 SettingsDivider()
+                SettingsLink(icon: "list.bullet", title: "Your answers", detail: profile.aim.isEmpty ? "Add" : "Saved") { PracticeFocusScreen() }
+                SettingsDivider()
                 SettingsLink(icon: "shield", title: "Blocking Preferences", detail: blockingDetail) { BlockingSettings() }
                 SettingsDivider()
                 SettingsLink(icon: "person.2", title: "Accountability Partner", detail: store.preview ? "Sign in" : (store.state?.partner ?? "None")) { PartnerScreen() }
