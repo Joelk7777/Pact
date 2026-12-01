@@ -17,10 +17,7 @@ struct EditProfileScreen: View {
                 ProfileAvatar(size: 88)
                 Text("Profile photo")
                     .font(.subheadline.weight(.semibold))
-                Text("A picture stays off until avatar customization is ready.")
-                    .font(.footnote)
-                    .foregroundStyle(Ink.muted)
-                    .multilineTextAlignment(.center)
+
             }
             .frame(maxWidth: .infinity)
             ProfileEntry(title: "Display name") {
@@ -371,6 +368,15 @@ struct NotificationSettingsScreen: View {
                     .padding(.vertical, 8)
                     .disabled(!ready || saving)
             }
+            if !scheduled.isDisjoint(with: PactReminders.supportIDs) {
+                Button("Turn off support reminders") {
+                    Task {
+                        await PactReminders.applySupport([])
+                        scheduled = await PactReminders.scheduledIDs()
+                    }
+                }
+                .frame(minHeight: 44)
+            }
             Text("If both are on, the task reminder follows 30 minutes later. Reminders are scheduled on this iPhone only after notification permission is allowed.")
                 .font(.footnote)
                 .foregroundStyle(Ink.muted)
@@ -486,65 +492,11 @@ struct NotificationSettingsScreen: View {
     }
 }
 
-struct AppearanceScreen: View {
-    @Environment(AppearanceSettings.self) private var appearance
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        ProfilePage(title: "Appearance") {
-            SettingsGroup(title: "My Sanctuary") {
-                NavigationLink {
-                    SanctuarySettingsScreen()
-                } label: {
-                    HStack(spacing: 14) {
-                        SanctuaryArtwork(artwork: appearance.theme.artwork)
-                            .frame(width: 44, height: 44)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(appearance.theme.name)
-                                .foregroundStyle(Ink.text)
-                            Text(appearance.theme.meaning)
-                                .font(.caption)
-                                .foregroundStyle(Ink.muted)
-                        }
-                        Spacer(minLength: 8)
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Ink.muted)
-                    }
-                    .frame(minHeight: 52)
-                    .padding(.vertical, 8)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("My Sanctuary, \(appearance.theme.name)")
-            }
-            Text("Your Sanctuary sets the colors and atmosphere of Pact.")
-                .font(.footnote)
-                .foregroundStyle(Ink.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            SettingsGroup(title: "Motion") {
-                Toggle("Reduce Motion", isOn: Binding(
-                    get: { appearance.reduceMotion },
-                    set: { appearance.reduceMotion = $0 }
-                ))
-                .padding(.vertical, 8)
-            }
-            Text(reduceMotion && !appearance.reduceMotion
-                 ? "iOS Reduce Motion is on, so Pact keeps motion quiet."
-                 : "Pact also follows the iOS Reduce Motion setting. This choice is saved on this iPhone.")
-                .font(.footnote)
-                .foregroundStyle(Ink.muted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
 struct HelpScreen: View {
     var body: some View {
         ProfilePage(title: "Help & Support") {
             help("Check in", "Open Home and check in for today. Your streak and coins come from completed check-ins.")
-            help("Panic and your why", "Panic is above Block Now on every tab except Home. The words you save in My Why appear there.")
+            help("Panic and your why", "Panic sits next to Block Now on Home, Calendar, and Community. The words you save in My Why appear there.")
             help("Blocking", "Block Now and Blocking Preferences use the same Screen Time selection on this iPhone. A simulator can’t enforce it.")
             help("Recordings", "Videos you record on a task stay on this iPhone. Open Private Task Recordings to play or delete them.")
             help("Preview", "Preview lets you look around without an account. It doesn’t save to Pact or open anyone else’s information.")
@@ -570,7 +522,7 @@ struct TermsScreen: View {
                 .fixedSize(horizontal: false, vertical: true)
             section("Account", "Sign-in is Apple. Pact doesn’t store a password.")
             section("Saved to your account", "Your display name, motivation, reminder choices, Sanctuary, commitment, signature, and practice entries belong to your account. Onboarding answers are short codes: why you came, an age range, and what tends to make urges stronger. Pact does not store a written history of the habit.")
-            section("Kept on this iPhone", "Task videos, the Block Now selection, and Reduce Motion stay on the device.")
+            section("Kept on this iPhone", "Task videos and your blocking selection stay on this iPhone.")
             section("Reminders", "Pact schedules a check-in or task reminder only after you allow notifications.")
             section("Deletion", "Deleting your account removes the account and its personal records. Messages already kept as moderation evidence can remain without your account attached.")
         }

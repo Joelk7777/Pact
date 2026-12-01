@@ -87,6 +87,7 @@ struct TaskDetail: View {
   @State private var deleting = false
   @State private var swapping = false
   @State private var working = false
+  @State private var celebration: PactCelebration?
 
   private var tasks: DailyTaskStore { store.tasks }
   private var assigned: Bool { tasks.isAssigned(task.id) }
@@ -103,7 +104,19 @@ struct TaskDetail: View {
             Image(systemName: task.icon).font(.system(size: 23, weight: .medium)).foregroundStyle(Ink.mint)
               .frame(width: 54, height: 54).background(Ink.mint.opacity(0.12), in: Circle())
               .accessibilityHidden(true)
-            SectionCaption(text: "\(task.category.title) · \(task.duration)")
+            VStack(alignment: .leading, spacing: 5) {
+              SectionCaption(text: "\(task.category.title) · \(task.duration)")
+              if assigned && !done {
+                Label {
+                  Text(tasks.preview ? "5 coins · 10 with video when signed in" : "5 coins · 10 with video")
+                } icon: {
+                  Image("PactToken").resizable().scaledToFit().frame(width: 14, height: 14)
+                    .accessibilityHidden(true)
+                }
+                .font(.caption)
+                .foregroundStyle(PactPalette.amber)
+              }
+            }
           }
           Text(task.title).font(.largeTitle).fontDesign(.serif).fixedSize(horizontal: false, vertical: true)
           Text(task.instructions).font(.body).foregroundStyle(Ink.text).fixedSize(horizontal: false, vertical: true)
@@ -127,8 +140,10 @@ struct TaskDetail: View {
         }
         .padding(24)
         .frame(maxWidth: 640).frame(maxWidth: .infinity)
+        .pactEntrance()
       }
-      .background(Ink.night)
+      .pactCelebration($celebration)
+      .background(PactAtmosphere())
       .toolbar { Button("Done") { dismiss() } }
     }
     .onAppear { reloadClip() }
@@ -163,18 +178,31 @@ struct TaskDetail: View {
 
   @ViewBuilder private var assignedActions: some View {
     if done {
-      Label(completedText, systemImage: "checkmark.circle.fill")
-        .font(.headline).foregroundStyle(Ink.mint)
+      Button { Task { await reopen() } } label: {
+        HStack(spacing: 10) {
+          Label(completedText, systemImage: "checkmark.circle.fill")
+          Spacer(minLength: 8)
+          Image(systemName: "arrow.uturn.backward")
+            .accessibilityHidden(true)
+        }
+        .font(.headline)
+        .foregroundStyle(Ink.mint)
+        .padding(.horizontal, 16)
         .frame(maxWidth: .infinity, minHeight: 50)
         .background(Ink.mint.opacity(0.1), in: Capsule())
-      Button("Mark not done") { Task { await reopen() } }
-        .font(.subheadline).frame(minHeight: 44).disabled(locked)
+        .contentShape(Capsule())
+      }
+      .buttonStyle(.plain)
+      .disabled(locked)
+      .opacity(locked ? 0.6 : 1)
+      .accessibilityLabel("Mark not done")
+      .accessibilityValue(completedText)
     } else if !hasClip && !uploaded {
       primary(tasks.preview ? "Mark complete" : "Mark complete · +5 coins", icon: "checkmark") {
         await finish(video: false)
       }
     }
-    recordingPanel
+    if !done || hasClip || uploaded { recordingPanel }
     if !done {
       Button { swapping = true } label: {
         Label("Can’t do this one? Swap it", systemImage: "arrow.triangle.2.circlepath")
@@ -233,7 +261,6 @@ struct TaskDetail: View {
   }
 
   private var recordingNote: String {
-    if done && !hasClip && !uploaded { return "This task is complete, so recording is closed for today." }
     if tasks.preview {
       return "Record up to 60 seconds of yourself doing this. In preview the video stays on this iPhone and earns no coins."
     }
@@ -262,21 +289,27 @@ struct TaskDetail: View {
   }
 
   private func reopen() async {
+    guard !locked, done else { return }
     working = true
     defer { working = false }
     message = nil
     if await store.setTask(task.id, done: false) == false {
-      message = tasks.error
+      message = tasks.error ?? "Couldn’t uncheck this task. Try again."
     }
   }
 
   private func finish(video: Bool) async {
+    guard !locked, !done else { return }
     working = true
     defer { working = false }
     message = nil
     let ok = video ? await store.submitTaskVideo(task.id) : await store.completeTask(task.id)
     if ok {
-      UIAccessibility.post(notification: .announcement, argument: completedText)
+      if let coins = tasks.coins(task.id), coins > 0 {
+        celebration = .coins(coins)
+      } else {
+        UIAccessibility.post(notification: .announcement, argument: completedText)
+      }
     }
   }
 
@@ -323,6 +356,8 @@ struct TaskDetail: View {
 
 struct RecordingLibrary: View {
   let owner: String?
+  var day: String? = nil
+  var activity: String? = nil
   @Environment(Journey.self) private var journey
   @State private var clips = [Clip]()
   @State private var failure: String?
@@ -351,7 +386,7 @@ struct RecordingLibrary: View {
           if clips.isEmpty && !loading {
             Text(journey.preview
                  ? "Videos you record for a daily task appear here. In preview they stay on this iPhone."
-                 : "Videos you record for a daily task appear here. Only you can see them.")
+                 : "No recording for this task.")
               .foregroundStyle(Ink.muted).listRowBackground(Ink.surface)
           }
           ForEach(clips) { clip in
@@ -406,7 +441,9 @@ struct RecordingLibrary: View {
         failure = nil
       } catch { failure = "Couldn’t load uploaded videos. Pull to retry later." }
     }
-    clips = found.values.sorted { $0.name > $1.name }
+    clips = found.values.filter { clip in
+      (day == nil || clip.day == day) && (activity == nil || clip.name == "\(clip.day)_\(activity!).mov")
+    }.sorted { $0.name > $1.name }
   }
 
   private func delete(_ doomed: [Clip]) async {

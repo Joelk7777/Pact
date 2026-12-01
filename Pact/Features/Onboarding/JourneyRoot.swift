@@ -33,8 +33,7 @@ struct JourneyRoot: View {
     }
 }
 
-/// Picks up exactly where the system launch screen leaves off: same black, same mark, same position —
-/// then breathes the name and line in before handing off to onboarding.
+/// The branded opening plays once while the saved route is restored.
 struct LaunchSplash: View {
     var calm: Bool
     var ready: Bool
@@ -52,7 +51,7 @@ struct LaunchSplash: View {
             Circle()
                 .fill(
                     RadialGradient(
-                        colors: [.white.opacity(glow || calm ? 0.14 : 0), .clear],
+                        colors: [OnboardingScene.gold.opacity(glow || calm ? 0.14 : 0), .clear],
                         center: .center,
                         startRadius: 4,
                         endRadius: 160
@@ -61,7 +60,7 @@ struct LaunchSplash: View {
                 .frame(width: 320, height: 320)
                 .offset(y: -18)
                 .allowsHitTesting(false)
-            Image("PactMark")
+            Image("HomeMark").resizable().scaledToFit().frame(width: 96, height: 96)
                 .scaleEffect(mark || calm ? 1 : 0.86)
                 .opacity(mark || calm ? 1 : 0)
                 .overlay(alignment: .bottom) {
@@ -103,13 +102,13 @@ struct LaunchSplash: View {
     }
 }
 
-/// Welcome → seven questions → one cinematic line → signature → account.
+/// Guides the user from the first circle through signing and meeting Loopi.
 struct ArrivalView: View {
     @Bindable var journey: Journey
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(AppearanceSettings.self) private var appearance
     private var calm: Bool { reduce || appearance.reduceMotion }
-    @State private var accountBack: Moment = .commitment
+    @State private var accountBack: Moment = .tour
     @State private var loggingIn = false
     @State private var sealing = false
     private var moment: Moment { journey.draft.moment }
@@ -124,7 +123,7 @@ struct ArrivalView: View {
         advance(.account)
     }
 
-    private func beginJourney() {
+    private func recordCommitment() {
         var next = journey.draft
         next.sealed = true
         if next.sealedOn == nil { next.sealedOn = .now }
@@ -137,45 +136,60 @@ struct ArrivalView: View {
             next.goal = next.practiceGoal
             next.target = next.practiceTarget
         }
-        next.moment = .account
+        next.moment = .tour
         withAnimation(.easeInOut(duration: calm ? 0.15 : 0.42)) {
             journey.draft = next
-            sealing = false
-        }
-        if journey.client?.auth.currentSession != nil {
-            Task { await journey.saveCurrentPact() }
         }
     }
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            OnboardingScene()
             switch moment {
-            case .welcome:
-                WelcomeGate(calm: calm,
-                            begin: { advance(.interview) },
-                            logIn: { openAccount(logIn: true, back: .welcome) })
-                    .transition(.opacity)
+            case .welcome, .beginning, .connection:
+                LoopiStory(title: "Break the cycle. Build a better one.",
+                           detail: "Answer a few questions to bring your companion to life.",
+                           actionTitle: "Begin", stage: 0, calm: calm,
+                           logIn: { openAccount(logIn: true, back: .welcome) },
+                           action: { advance(.interview) })
             case .interview:
-                InquiryFlow(draft: $journey.draft,
+                InquiryFlow(draft: $journey.draft, calm: calm,
                             backToWelcome: { advance(.welcome) },
                             logIn: { openAccount(logIn: true, back: .interview) },
                             finished: { advance(.bridge) })
                     .transition(.opacity)
             case .bridge:
-                CommitmentBridge(calm: calm,
-                                 back: {
-                                     journey.draft.inquiry = max(0, Inquiry.pages(for: journey.draft).count - 1)
-                                     advance(.interview)
-                                 },
-                                 proceed: { advance(.commitment) })
+                LoopiStory(title: "Every change starts with a promise.",
+                           detail: "A promise to keep moving forward, even when it gets difficult.",
+                           actionTitle: "Make my Pact", stage: 18, calm: calm,
+                           back: {
+                               journey.draft.inquiry = max(0, Inquiry.pages(for: journey.draft).count - 1)
+                               advance(.interview)
+                           }, action: { advance(.commitment) })
                     .transition(.opacity)
             case .commitment:
                 PactSigning(draft: $journey.draft, busy: journey.busy,
                             back: { advance(.bridge) },
-                            sign: { sealing = true },
+                            sign: {
+                                sealing = true
+                            },
                             logIn: { openAccount(logIn: true, back: .commitment) })
                     .transition(.opacity)
+            case .tour:
+                LoopiStory(title: "Meet Loopi.",
+                           detail: "Life is full of loops. Some keep us stuck, and others help us grow. I’m here to help you build a better one.",
+                           actionTitle: "Continue", stage: 4, calm: calm, waving: true,
+                           action: { advance(.personalize) })
+            case .personalize:
+                StarterLoopi(draft: $journey.draft, calm: calm,
+                             back: { advance(.tour) }, next: { advance(.startJourney) })
+            case .startJourney:
+                LoopiStory(title: "Here’s to a better cycle.",
+                           detail: "One day. One choice. One promise at a time.",
+                           actionTitle: "Start my journey", stage: 4, calm: calm,
+                           color: journey.draft.loopiColor,
+                           back: { advance(.personalize) },
+                           action: { openAccount(logIn: false, back: .startJourney) })
             case .account:
                 AccountScreen(journey: journey, logIn: loggingIn) {
                     advance(accountBack)
@@ -183,14 +197,16 @@ struct ArrivalView: View {
                 .transition(.opacity)
             }
             if sealing {
-                SealConfirmation(signed: !journey.draft.ink.isEmpty, drawing: (try? PKDrawing(data: journey.draft.ink)) ?? PKDrawing(), calm: calm) {
-                    beginJourney()
-                }
+                LoopiTransformation(drawing: (try? PKDrawing(data: journey.draft.ink)) ?? PKDrawing(),
+                                    calm: calm, done: {
+                                        if moment != .tour { recordCommitment() }
+                                        withAnimation(.easeOut(duration: 0.25)) { sealing = false }
+                                    })
                 .ignoresSafeArea()
                 .transition(.opacity)
             }
         }
-        .foregroundStyle(.white).tint(.white)
+        .foregroundStyle(OnboardingScene.ivory).tint(OnboardingScene.gold)
         .sensoryFeedback(.selection, trigger: moment)
         .onAppear {
             #if DEBUG
@@ -207,7 +223,7 @@ struct ArrivalView: View {
 
     #if DEBUG
     private func sampleSignature() -> Data? {
-        let ink = UIColor(red: 0.72, green: 0.90, blue: 0.82, alpha: 1)
+        let ink = UIColor(PactPalette.ivory)
         let points = (0...12).map { index -> PKStrokePoint in
             let t = CGFloat(index) / 12
             return PKStrokePoint(location: CGPoint(x: 40 + t * 170, y: 64 - sin(t * .pi) * 24), timeOffset: TimeInterval(t), size: CGSize(width: 3.2, height: 3.2), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)

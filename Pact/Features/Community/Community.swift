@@ -8,6 +8,9 @@ struct Room: Decodable, Identifiable {
   let group, owner, unread: Bool
   let preview: String?
   let time: Date?
+  var icon: String? = nil
+  var description: String? = nil
+  var members: Int? = nil
 }
 struct Inbox: Decodable {
   let identity: String
@@ -48,7 +51,7 @@ struct ChatLine: Decodable, Identifiable {
   var busy = false
   func refresh() async {
     guard let client else { return }
-    do { inbox = try await client.rpc("pact_inbox").execute().value } catch {
+    do { inbox = try await client.rpc("pact_inbox").execute().value; error = nil } catch {
       if !Task.isCancelled { self.error = "Couldn’t load your community. Pull to refresh." }
     }
   }
@@ -70,6 +73,7 @@ struct ChatLine: Decodable, Identifiable {
         error = message
         return nil
       }
+      error = nil
       if !["lookup", "read", "send"].contains(action) { await refresh() }
       return response
     } catch {
@@ -80,174 +84,181 @@ struct ChatLine: Decodable, Identifiable {
   }
 }
 
-struct CommunityScreen: View {
-  var sanctuary: SanctuaryID
-  @Environment(Journey.self) var journey
-  @Environment(\.scenePhase) var phase
-  @State private var store = CommunityStore()
-  @State private var chats = false
-  @State private var search = ""
-  @State private var invite = ""
-  @State private var group = ""
-  @State private var found: String?
-  @State private var room: Room?
-  var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 22) {
-        Text("Community").font(.largeTitle).fontDesign(.serif)
-        Picker("Community", selection: $chats) {
-          Text("Discover").tag(false)
-          Text("Chats").tag(true)
-        }.pickerStyle(.segmented)
-        if journey.preview {
-          Text("Sign in to connect privately.").font(.footnote).foregroundStyle(Ink.muted)
-        }
-        if chats { conversations } else { discover }
-        if let error = store.error {
-          Text(error).font(.footnote)
-          Button("Retry refresh") {
-            Task {
-              store.error = nil
-              await store.refresh()
-            }
-          }
-        }
-      }.padding(24)
-    }.background(sanctuary.theme.background).refreshable { await store.refresh() }
-      .task(id: phase) {
-        if phase == .active {
-          store.client = journey.confirmed ? journey.client : nil
-          await store.refresh()
-          await store.observeInbox()
-        }
-      }
-      .fullScreenCover(item: $room, onDismiss: { Task { await store.refresh() } }) {
-        ThreadScreen(room: $0, store: store)
-      }
-  }
+enum CommunityAction: String, Identifiable {
+    case friend = "Add Friend", join = "Join with invite code", create = "Create Group", message = "New message"
+    var id: Self { self }
+}
 
-  @ViewBuilder private var discover: some View {
-    HStack {
-      VStack(alignment: .leading, spacing: 6) {
-        SectionCaption(text: "Your Pact ID")
-        Text(store.inbox?.identity ?? "—").font(.title2.monospaced()).textSelection(.enabled)
-      }
-      Spacer()
-      if let id = store.inbox?.identity {
-        ShareLink(item: id) { Image(systemName: "square.and.arrow.up") }
-      }
+struct CommunityScreen: View {
+    @Environment(Journey.self) private var journey
+    @Environment(\.scenePhase) private var phase
+    @State private var store = CommunityStore()
+    @State private var chats = false
+    @State private var search = ""
+    @State private var action: CommunityAction?
+    @State private var room: Room?
+    @State private var detail: Room?
+
+    private var rooms: [Room] {
+        (store.inbox?.rooms ?? []).filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) || ($0.preview?.localizedCaseInsensitiveContains(search) ?? false) }
     }
-    Divider()
-    Text("Find a friend").font(.title2)
-    HStack {
-      TextField("Exact Pact ID", text: $search).autocorrectionDisabled()
-        .textInputAutocapitalization(.characters)
-      Button("Find") { Task { found = await store.act("lookup", search)?.result } }.disabled(
-        search.isEmpty || store.client == nil)
-    }
-    .onChange(of: search) { _, _ in found = nil }
-    if let found {
-      HStack {
-        Text(found).font(.body.monospaced())
-        Spacer()
-        Button("Request") {
-          Task { if await store.act("request", found) != nil { self.found = nil } }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                HStack {
+                    Text("Community").font(.largeTitle).fontDesign(.serif)
+                    Spacer()
+                    if chats {
+                        Button { action = .message } label: {
+                            Image(systemName: "square.and.pencil").frame(width: 44, height: 44)
+                        }.accessibilityLabel("New message")
+                    }
+                }
+                PactSegments(title: "Community", selection: $chats, first: "Discover", second: "Chats")
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(Ink.muted)
+                    TextField(chats ? "Search chats" : "Search your groups", text: $search)
+                        .autocorrectionDisabled()
+                    if !search.isEmpty {
+                        Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }.accessibilityLabel("Clear search")
+                    }
+                }
+                .padding(12)
+                .background(Ink.surface, in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(PactPalette.border.opacity(0.65)))
+                if journey.preview { Button("Sign in to connect") { journey.endPreview() }.font(.subheadline) }
+                if chats { conversations } else { discover }
+                if let error = store.error {
+                    Text(error).font(.footnote).foregroundStyle(Ink.muted)
+                    Button("Retry") { Task { await store.refresh() } }
+                } else if !journey.preview && store.inbox == nil { ProgressView("Loading community") }
+            }.padding(20)
         }
-      }
-    }
-    contacts("Friend requests", "incoming")
-    Divider()
-    Text("Private groups").font(.title2)
-    HStack {
-      TextField("Invite code", text: $invite).textInputAutocapitalization(.never)
-        .autocorrectionDisabled()
-      Button("Join") {
-        Task {
-          if let id = await store.act("join", invite)?.room {
-            invite = ""
-            open(id)
-          }
+        .scrollDismissesKeyboard(.interactively)
+        .background(PactAtmosphere())
+        .refreshable { await store.refresh() }
+        .task(id: phase) {
+            guard phase == .active else { return }
+            store.client = journey.confirmed ? journey.client : nil
+            await store.refresh()
+            await store.observeInbox()
         }
-      }.disabled(invite.isEmpty || store.client == nil)
-    }
-    HStack {
-      TextField("New group name", text: $group)
-      Button("Create") {
-        Task {
-          if let id = await store.act("create", "", group)?.room {
-            group = ""
-            open(id)
-          }
+        .sheet(item: $action) { selected in
+            CommunityActionSheet(action: selected, store: store) { id in open(id) }
         }
-      }.disabled(group.isEmpty || store.client == nil)
+        .sheet(item: $detail) { item in
+            GroupDetailScreen(room: item, store: store) { detail = nil; room = item }
+        }
+        .fullScreenCover(item: $room, onDismiss: { Task { await store.refresh() } }) {
+            ThreadScreen(room: $0, store: store)
+        }
     }
-    Divider()
-    Label("Public groups and global chat are closed.", systemImage: "lock").font(.footnote)
-      .foregroundStyle(Ink.muted)
-  }
-  func open(_ id: UUID) {
-    chats = true
-    room = store.inbox?.rooms.first { $0.id == id }
-  }
-  @ViewBuilder func contacts(_ heading: String, _ state: String) -> some View {
-    let people = store.inbox?.people.filter { $0.state == state } ?? []
-    if !people.isEmpty {
-      SectionCaption(text: heading)
-      ForEach(people) { person in
-        HStack {
-          Text(person.id).font(.body.monospaced())
-          Spacer()
-          if state == "incoming" {
-            Button("Accept") { Task { await store.act("accept", person.id) } }
-          } else if state == "friend" {
-            Button("Chat") {
-              Task { if let id = await store.act("dm", person.id)?.room { open(id) } }
+
+    @ViewBuilder private var discover: some View {
+        VStack(spacing: 0) {
+            actionRow(.friend, icon: "person.badge.plus")
+            Divider()
+            actionRow(.join, icon: "link")
+            Divider()
+            actionRow(.create, icon: "plus.circle")
+        }
+        if !(store.inbox?.people.filter { $0.state == "incoming" }.isEmpty ?? true) {
+            Text("Friend requests").font(.headline)
+            ContactRows(store: store, state: "incoming", open: open)
+        }
+        Text("Your groups").font(.title2).fontDesign(.serif)
+        let groups = rooms.filter(\.group)
+        if groups.isEmpty { Text(search.isEmpty ? "No groups yet." : "No matching groups.").font(.subheadline).foregroundStyle(Ink.muted) }
+        ForEach(groups) { item in
+            Button { detail = item } label: {
+                HStack(spacing: 14) {
+                    ConversationAvatar(icon: item.icon ?? "person.2.fill")
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(item.title).font(.headline)
+                        if let description = item.description, !description.isEmpty { Text(description).font(.subheadline).foregroundStyle(Ink.muted).lineLimit(2) }
+                        Text("\(item.members ?? 1) \((item.members ?? 1) == 1 ? "member" : "members") · Private").font(.caption).foregroundStyle(Ink.muted)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(Ink.muted)
+                }.frame(minHeight: 64).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+        }
+        Label("Public groups · Coming later", systemImage: "lock").font(.subheadline).foregroundStyle(Ink.muted).padding(.top, 8)
+    }
+
+    private func actionRow(_ item: CommunityAction, icon: String) -> some View {
+        Button { action = item } label: {
+            HStack(spacing: 14) {
+                Image(systemName: icon).frame(width: 26)
+                Text(item.rawValue)
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(Ink.muted)
+            }.frame(minHeight: 56).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
+    @ViewBuilder private var conversations: some View {
+        if rooms.isEmpty { Text(search.isEmpty ? "No conversations yet." : "No matching conversations.").font(.subheadline).foregroundStyle(Ink.muted) }
+        LazyVStack(spacing: 0) {
+            ForEach(rooms) { item in
+                Button { room = item } label: {
+                    HStack(spacing: 14) {
+                        ConversationAvatar(icon: item.group ? item.icon ?? "person.2.fill" : "person.fill")
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack {
+                                Text(item.title).font(.headline).lineLimit(1)
+                                Spacer(minLength: 8)
+                                if let time = item.time { Text(time, format: .dateTime.hour().minute()).font(.caption).foregroundStyle(Ink.muted) }
+                            }
+                            HStack {
+                                Text(item.preview ?? "No messages yet").font(.subheadline).foregroundStyle(Ink.muted).lineLimit(1)
+                                Spacer()
+                                if item.unread { Circle().fill(Ink.mint).frame(width: 8, height: 8).accessibilityLabel("Unread") }
+                            }
+                        }
+                    }.frame(minHeight: 78).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                Divider().padding(.leading, 62)
             }
-          }
-          Menu {
-            Button("Report user") {
-              Task { await store.act("report_user", person.id, "Reported from contacts") }
-            }
-            Button("Block", role: .destructive) { Task { await store.act("block", person.id) } }
-          } label: {
-            Image(systemName: "ellipsis.circle").frame(minWidth: 34, minHeight: 44)
-          }
         }
-      }
     }
-  }
-  @ViewBuilder var conversations: some View {
-    contacts("Requests", "incoming")
-    contacts("Friends", "friend")
-    contacts("Sent requests", "sent")
-    if store.inbox?.rooms.isEmpty != false {
-      Image(systemName: "bubble.left.and.bubble.right").font(.largeTitle).foregroundStyle(Ink.mint)
-        .padding(.top, 26)
-      Text("Your conversations").font(.title2)
-      Text("Add a friend or join a private group in Discover to start a conversation.")
-        .foregroundStyle(Ink.muted)
+    private func open(_ id: UUID) {
+        chats = true
+        search = ""
+        room = store.inbox?.rooms.first { $0.id == id }
     }
-    ForEach(store.inbox?.rooms ?? []) { item in
-      Button {
-        room = item
-      } label: {
-        HStack(spacing: 12) {
-          Image(systemName: item.group ? "person.2.fill" : "person.fill").frame(
-            width: 42, height: 42
-          ).background(Ink.surface, in: Circle())
-          VStack(alignment: .leading, spacing: 5) {
-            Text(item.title).font(.headline)
-            Text(item.preview ?? "Open conversation").font(.subheadline).foregroundStyle(Ink.muted)
-              .lineLimit(1)
-          }
-          Spacer()
-          VStack {
-            if let time = item.time { Text(time, style: .time).font(.caption2) }
-            if item.unread { Circle().fill(Ink.mint).frame(width: 7, height: 7) }
-          }
-        }.contentShape(Rectangle())
-      }.buttonStyle(.plain)
-      Divider()
+}
+
+struct ConversationAvatar: View {
+    var icon: String
+    var body: some View {
+        Image(systemName: icon).font(.title3).foregroundStyle(Ink.mint)
+            .frame(width: 48, height: 48).background(Ink.surface, in: Circle()).accessibilityHidden(true)
     }
-  }
+}
+
+struct ContactRows: View {
+    @Bindable var store: CommunityStore
+    var state: String
+    var search = ""
+    var open: (UUID) -> Void
+    var body: some View {
+        ForEach((store.inbox?.people ?? []).filter { $0.state == state && (search.isEmpty || $0.id.localizedCaseInsensitiveContains(search)) }) { person in
+            HStack(spacing: 12) {
+                ConversationAvatar(icon: "person.fill")
+                Text(person.id).font(.subheadline.monospaced())
+                Spacer()
+                if state == "incoming" {
+                    Button("Accept") { Task { await store.act("accept", person.id) } }.disabled(store.busy)
+                } else if state == "friend" {
+                    Button("Chat") { Task { if let id = await store.act("dm", person.id)?.room { open(id) } } }.disabled(store.busy)
+                }
+                Menu {
+                    Button("Report user") { Task { await store.act("report_user", person.id, "Reported from contacts") } }
+                    Button("Block", role: .destructive) { Task { await store.act("block", person.id) } }
+                } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }.accessibilityLabel("Contact options")
+            }.frame(minHeight: 60)
+        }
+    }
 }

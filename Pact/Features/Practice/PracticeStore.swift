@@ -11,6 +11,7 @@ struct PracticeActivity: Identifiable {
 struct PracticeState: Decodable {
     struct Entry: Codable {
         let day,note,outcome: String
+        var reflection: String? = nil
         var isEmpty: Bool { note.isEmpty && outcome == "unknown" }
     }
     struct Mark: Decodable { let day,activity: String }
@@ -117,6 +118,7 @@ enum PracticeDay {
     private(set) var previewEntries = [String: PracticeState.Entry]()
     private var client: SupabaseClient?
     private var generation = 0
+    private var confirmedCheckIns: [String: DayStanding] = [:]
     static let previewFile = URL.applicationSupportDirectory.appending(path:"practice-preview-notes.json")
     var today: String { state?.today ?? PracticeDay.localKey(.now) }
     let tasks = DailyTaskStore()
@@ -142,12 +144,43 @@ enum PracticeDay {
     func note(on day: String) -> String { rawEntry(on: day)?.note ?? "" }
     /// Matches `practice_state`: a relapse wins over a check-in, and a day with neither is unconfirmed.
     func standing(on day: String) -> DayStanding {
-        DayStanding.classify(checkedIn: activities(on: day).contains("checkin"), outcome: outcome(on: day))
+        let server = DayStanding.classify(checkedIn: activities(on: day).contains("checkin"), outcome: outcome(on: day))
+        return server == .open ? confirmedCheckIns[day] ?? .open : server
     }
-    func commit(kept: Bool) async -> Bool {
-        let text = note(on: today)
-        if kept { return await save("checkin", day: today, request: UUID(), note: text, outcome: "aligned") }
-        return await save("journal", day: today, request: UUID(), note: text, outcome: "setback")
+    func checkIn(day: String, kept: Bool, reflection: String, request: UUID) async -> Bool? {
+        guard !busy, !preview, let client, state != nil else { return nil }
+        struct Input: Encodable { let entry_day: String; let kept: Bool; let reflection: String; let request_key: UUID }
+        busy = true
+        defer { busy = false }
+        do {
+            let confirmed: Bool = try await client.rpc("confirm_daily_checkin", params: Input(entry_day: day, kept: kept, reflection: reflection, request_key: request)).execute().value
+            // The save is confirmed even if the following history refresh loses connectivity.
+            confirmedCheckIns[day] = confirmed ? .success : .relapse
+            await refresh()
+            return confirmed
+        } catch {
+            self.error = "Couldn’t confirm your check-in. Please retry."
+            return nil
+        }
+    }
+    func saveNote(day: String, note: String) async -> Bool {
+        guard note.count <= 4000 else { return false }
+        if preview {
+            var next = previewEntries
+            next[day] = .init(day: day, note: note, outcome: "unknown")
+            return persistPreview(next)
+        }
+        guard !busy, let client, state != nil else { return false }
+        busy = true
+        defer { busy = false }
+        do {
+            try await client.rpc("save_day_note", params: ["entry_day": day, "journal": note]).execute()
+            await refresh()
+            return true
+        } catch {
+            self.error = "Couldn’t save your note. Please retry."
+            return false
+        }
     }
     func completeTask(_ id: String) async -> Bool {
         await setTask(id, done: true)
@@ -167,19 +200,9 @@ enum PracticeDay {
         if day == today { done.formUnion(state?.done ?? []) }
         return done
     }
-    /// Past days save as `journal`, which upserts the single daily row and never awards coins.
-    func saveEntry(day:String, request:UUID, note:String, outcome:String, checkin:Bool) async -> Bool {
-        guard preview else { return await save(checkin ? "checkin":"journal",day:day,request:request,note:note,outcome:outcome) }
-        var next = previewEntries
-        next[day] = .init(day:day,note:note,outcome:outcome)
-        return persistPreview(next)
-    }
-    /// The server keeps one row per day, so deleting clears that row's note and reflection.
-    func deleteEntry(day:String) async -> Bool {
-        guard preview else { return await save("journal",day:day,request:UUID(),note:"",outcome:"unknown") }
-        var next = previewEntries
-        next[day] = nil
-        return persistPreview(next)
+    /// Clearing a Calendar note preserves the check-in and reflection.
+    func deleteEntry(day: String) async -> Bool {
+        await saveNote(day: day, note: "")
     }
     private func persistPreview(_ next:[String: PracticeState.Entry]) -> Bool {
         do {

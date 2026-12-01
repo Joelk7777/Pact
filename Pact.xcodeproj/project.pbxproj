@@ -1,13 +1,13 @@
 // !$*UTF8*$!
 { archiveVersion = 1; classes = {}; objectVersion = 77; objects = {
 0000000000000000000000A1 = {isa = PBXProject; buildConfigurationList = 0000000000000000000000B1; compatibilityVersion = "Xcode 16.0"; developmentRegion = en; knownRegions = (en, Base); mainGroup = 0000000000000000000000A2; productRefGroup = 0000000000000000000000A3; packageReferences = (F00000000000000000000001); targets = (0000000000000000000000A4, E00000000000000000000004); };
-0000000000000000000000A2 = {isa = PBXGroup; children = (0000000000000000000000A5, E00000000000000000000007, 0000000000000000000000A3, 0000000000000000000000C1); sourceTree = "<group>"; };
+0000000000000000000000A2 = {isa = PBXGroup; children = (0000000000000000000000A5, E00000000000000000000007, 0000000000000000000000A3, 0000000000000000000000C1, AC0000000000000000000010, AC0000000000000000000011, AC0000000000000000000012, AC0000000000000000000013, AC0000000000000000000014, AC0000000000000000000015); sourceTree = "<group>"; };
 0000000000000000000000A3 = {isa = PBXGroup; name = Products; children = (0000000000000000000000A6, E00000000000000000000005); sourceTree = "<group>"; };
 0000000000000000000000A4 = {isa = PBXNativeTarget; name = Pact; productName = Pact; productReference = 0000000000000000000000A6; productType = "com.apple.product-type.application"; buildConfigurationList = 0000000000000000000000B2; buildPhases = (F00000000000000000000004, 0000000000000000000000A7, 0000000000000000000000A8, E0000000000000000000000D); packageProductDependencies = (F00000000000000000000002); buildRules = (); dependencies = (E0000000000000000000000B); fileSystemSynchronizedGroups = (0000000000000000000000A5); };
 0000000000000000000000A5 = {isa = PBXFileSystemSynchronizedRootGroup; path = Pact; sourceTree = "<group>"; };
 0000000000000000000000A6 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Pact.app; sourceTree = BUILT_PRODUCTS_DIR; };
 0000000000000000000000A7 = {isa = PBXSourcesBuildPhase; files = (); buildActionMask = 2147483647; runOnlyForDeploymentPostprocessing = 0; };
-0000000000000000000000A8 = {isa = PBXResourcesBuildPhase; files = (); buildActionMask = 2147483647; runOnlyForDeploymentPostprocessing = 0; };
+0000000000000000000000A8 = {isa = PBXResourcesBuildPhase; files = (AC0000000000000000000020, AC0000000000000000000021, AC0000000000000000000022, AC0000000000000000000023, AC0000000000000000000024, AC0000000000000000000025); buildActionMask = 2147483647; runOnlyForDeploymentPostprocessing = 0; };
 0000000000000000000000C1 = {isa = PBXFileReference; path = Config/Pact.xcconfig; sourceTree = "<group>"; lastKnownFileType = text.xcconfig; };
 0000000000000000000000B1 = {isa = XCConfigurationList; buildConfigurations = (0000000000000000000000D1,0000000000000000000000D2); defaultConfigurationName = Release; };
 0000000000000000000000B2 = {isa = XCConfigurationList; buildConfigurations = (0000000000000000000000D3,0000000000000000000000D4); defaultConfigurationName = Release; };
@@ -31,4 +31,16 @@ E0000000000000000000000C = {isa = PBXContainerItemProxy; containerPortal = 00000
 E0000000000000000000000D = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (E00000000000000000000006); name = "Embed Foundation Extensions"; runOnlyForDeploymentPostprocessing = 0; };
 E0000000000000000000000E = {isa = XCBuildConfiguration; name = Debug; baseConfigurationReference = 0000000000000000000000C1; buildSettings = {APPLICATION_EXTENSION_API_ONLY = YES; CODE_SIGN_ENTITLEMENTS = Config/Monitor.entitlements; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = Config/Monitor.plist; IPHONEOS_DEPLOYMENT_TARGET = 17.0; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"; PRODUCT_BUNDLE_IDENTIFIER = app.pact.foundation.monitor; PRODUCT_NAME = PactMonitor; SKIP_INSTALL = YES; }; };
 E0000000000000000000000F = {isa = XCBuildConfiguration; name = Release; baseConfigurationReference = 0000000000000000000000C1; buildSettings = {APPLICATION_EXTENSION_API_ONLY = YES; CODE_SIGN_ENTITLEMENTS = Config/Monitor.entitlements; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = Config/Monitor.plist; IPHONEOS_DEPLOYMENT_TARGET = 17.0; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"; PRODUCT_BUNDLE_IDENTIFIER = app.pact.foundation.monitor; PRODUCT_NAME = PactMonitor; SKIP_INSTALL = YES; }; };
+AC0000000000000000000010 = {isa = PBXFileReference; path = "Design/Loopi/loopi.svg"; sourceTree = SOURCE_ROOT; };
+AC0000000000000000000020 = {isa = PBXBuildFile; fileRef = AC0000000000000000000010; };
+AC0000000000000000000011 = {isa = PBXFileReference; path = "Design/Loopi/loopi-art.js"; sourceTree = SOURCE_ROOT; };
+AC0000000000000000000021 = {isa = PBXBuildFile; fileRef = AC0000000000000000000011; };
+AC0000000000000000000012 = {isa = PBXFileReference; path = "Design/Loopi/loopi-motion.css"; sourceTree = SOURCE_ROOT; };
+AC0000000000000000000022 = {isa = PBXBuildFile; fileRef = AC0000000000000000000012; };
+AC0000000000000000000013 = {isa = PBXFileReference; path = "Design/Loopi/companion/index.html"; sourceTree = SOURCE_ROOT; };
+AC0000000000000000000023 = {isa = PBXBuildFile; fileRef = AC0000000000000000000013; };
+AC0000000000000000000014 = {isa = PBXFileReference; path = "Design/Loopi/companion/studio.css"; sourceTree = SOURCE_ROOT; };
+AC0000000000000000000024 = {isa = PBXBuildFile; fileRef = AC0000000000000000000014; };
+AC0000000000000000000015 = {isa = PBXFileReference; path = "Design/Loopi/companion/studio.js"; sourceTree = SOURCE_ROOT; };
+AC0000000000000000000025 = {isa = PBXBuildFile; fileRef = AC0000000000000000000015; };
 }; rootObject = 0000000000000000000000A1; }

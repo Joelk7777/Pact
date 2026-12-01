@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="52 92 415 425" role="img" aria-labelledby="loopi-title" style="--body:#F3EEE5;--ribbon:#242424;--eyes:#242424;--ink:#221f1d">
+  <title id="loopi-title">Loopi, Pact companion smiling in ivory</title>
+  <defs>
+    <path id="shell" d="M 269 141 C 315 140 358 158 388 197 C 415 232 430 278 427 319 C 425 365 404 403 366 427 C 336 446 300 455 260 454 C 208 453 165 439 140 408 C 116 380 106 343 107 299 C 108 265 126 225 151 197 C 184 160 227 142 269 141 Z"/>
+    <clipPath id="shell-clip"><use href="#shell"/></clipPath>
+    <radialGradient id="shadow-ink"><stop stop-color="#665447" stop-opacity=".31"/><stop offset=".77" stop-color="#665447" stop-opacity=".19"/><stop offset="1" stop-color="#665447" stop-opacity="0"/></radialGradient>
+    <linearGradient id="porcelain" x2=".28" y2="1"><stop stop-color="#fff" stop-opacity=".20"/><stop offset=".6" stop-color="#fff" stop-opacity=".04"/><stop offset="1" stop-color="#a57854" stop-opacity=".07"/></linearGradient>
+  </defs>
+  <g id="ground-shadow"><ellipse cx="261" cy="479" rx="170" ry="19" fill="url(#shadow-ink)"/></g>
+  <g id="figure" fill="var(--ink)">
+    <g id="rear-arm"><path d="M114 255 C99 272 87 314 87 351 C86 393 105 415 145 412 L161 404 C133 373 121 320 114 255Z" stroke="var(--ink)" stroke-width="4"/></g>
+    <g id="left-foot"><path d="M168 418 C166 434 158 452 158 466 C157 480 165 485 190 485 C218 486 234 485 239 473 L247 446 Z"/></g>
+    <g id="right-foot"><path d="M281 447 C283 461 286 477 297 483 C307 487 347 487 358 481 C374 477 366 451 359 429 Z"/></g>
+    <g id="body"><use href="#shell" fill="var(--body)"/><use href="#shell" fill="url(#porcelain)"/></g>
+    <g id="ribbon" clip-path="url(#shell-clip)"><path fill="var(--ribbon)" d="M160 437 C153 418 162 390 184 369 C208 344 239 327 282 324 C329 323 357 310 377 285 C394 263 402 233 393 206 C406 221 409 245 400 268 C388 303 363 326 322 341 C282 356 250 365 226 386 C205 404 195 425 202 444 L201 462 L158 461 Z"/></g>
+    <g id="body-outline"><use href="#shell" fill="none" stroke="var(--ink)" stroke-width="9" stroke-linejoin="round"/></g>
+    <g id="face" fill="var(--eyes)">
+      <g id="left-eye"><path d="M259 237 C259 221 282 221 282 237 V269 C282 285 259 285 259 269Z"/></g>
+      <g id="right-eye"><path d="M317 237 C317 221 340 221 340 237 V269 C340 285 317 285 317 269Z"/></g>
+      <g id="mouth" visibility="visible"><path d="M287 288 Q299 299 311 287" fill="none" stroke="var(--eyes)" stroke-width="4.5" stroke-linecap="round"/></g>
+    </g>
+    <g id="front-arm" visibility="hidden"><path d="M393 338 C409 327 420 318 426 303 C429 294 438 295 442 303 C453 324 439 348 409 359 Q393 365 393 338Z"/></g>
+    <g id="accessories"/>
+  </g>
+</svg>

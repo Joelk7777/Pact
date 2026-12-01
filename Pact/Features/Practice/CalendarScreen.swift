@@ -3,9 +3,12 @@ import SwiftUI
 struct DayChoice: Identifiable { let id: String }
 
 struct CalendarScreen: View {
-    var sanctuary: SanctuaryID
     @Environment(PracticeStore.self) var store
     @State private var selected: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var checkExpanded = true
+    @State private var tasksExpanded = false
+    @State private var notesExpanded = false
     @State private var editing: DayChoice?
     @State private var deleting = false
     @State private var deleteFailed = false
@@ -32,10 +35,7 @@ struct CalendarScreen: View {
             .padding(.bottom, 28)
         }
         .scrollIndicators(.hidden)
-        .background(sanctuary.theme.background)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            Color.clear.frame(height: 0).background(Ink.night.ignoresSafeArea(edges: .top))
-        }
+        .background(PactAtmosphere())
         .sheet(item: $editing) { DayEditor(day: $0.id) }
         .confirmationDialog("Delete this entry?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete entry", role: .destructive) {
@@ -47,7 +47,7 @@ struct CalendarScreen: View {
     }
 
     private var deleteMessage: String {
-        store.preview ? "This removes the note from this iPhone." : "This clears the note and goal reflection for this day. Check-ins and earned coins stay."
+        store.preview ? "This removes the note from this iPhone." : "Delete this note? Your check-in and reflection stay."
     }
 
     private var monthHeader: some View {
@@ -119,7 +119,7 @@ struct CalendarScreen: View {
         let chosen = key == day, current = key == store.today, future = key > store.today
         let hasNote = store.entry(on: key) != nil
         return Button {
-            withAnimation(.snappy(duration: 0.22)) { selected = key }
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { selected = key }
         } label: {
             VStack(spacing: 3) {
                 ZStack {
@@ -170,237 +170,146 @@ struct CalendarScreen: View {
     }
 
     private var dayPage: some View {
-        let entry = store.entry(on: day)
+        let entry = store.rawEntry(on: day)
         let done = store.activities(on: day)
-        let tasks = PracticeActivity.daily.filter { done.contains($0.id) }.count
         let completed = PracticeActivity.catalog.filter { $0.id != "checkin" && done.contains($0.id) }
-        let note = entry?.note ?? ""
-        return VStack(alignment: .leading, spacing: 22) {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .center, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(day == store.today ? "Today" : PracticeDay.long(day))
-                            .font(.title2)
-                            .fontDesign(.serif)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if day == store.today {
-                            Text(PracticeDay.long(day))
-                                .font(.subheadline)
-                                .foregroundStyle(Ink.muted)
-                        }
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(day == store.today ? "Today" : PracticeDay.long(day))
+                    .font(.title2).fontDesign(.serif)
+                Spacer()
+                Button { editing = DayChoice(id: day) } label: {
+                    Image(systemName: "square.and.pencil").frame(width: 44, height: 44)
+                }.buttonStyle(.plain).accessibilityLabel("Add note")
+            }.padding(.bottom, 12)
+            DisclosureGroup(isExpanded: $checkExpanded) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(statusLine(day)).foregroundStyle(store.standing(on: day) == .open ? Ink.muted : Ink.text)
+                    if let reflection = entry?.reflection, !reflection.isEmpty {
+                        Text(reflection).textSelection(.enabled)
                     }
-                    Spacer(minLength: 8)
-                    Button { editing = DayChoice(id: day) } label: {
-                        Text(entry == nil ? "Add note" : "Edit")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(Ink.mint)
-                            .frame(minHeight: 44)
-                            .fixedSize()
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
+            } label: { Label("Check-In", systemImage: "checkmark.circle").font(.body.weight(.medium)) }
+            .padding(.vertical, 16)
+            Divider()
+            DisclosureGroup(isExpanded: $tasksExpanded) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if completed.isEmpty {
+                        Text("No completed tasks.").foregroundStyle(Ink.muted)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(entry == nil ? "Add entry for \(PracticeDay.long(day))" : "Edit entry for \(PracticeDay.long(day))")
-                }
-                if store.preview {
-                    Text("Preview mode. Notes are saved only on this iPhone and aren’t linked to an account. Check-ins and tasks are tracked after you sign in.")
-                        .font(.footnote)
-                        .foregroundStyle(Ink.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(statusLine(day))
-                        .font(.headline)
-                        .foregroundStyle(store.standing(on: day) == .success ? Ink.mint : Ink.text)
-                    if entry?.outcome == "aligned" {
-                        Text("Goal-aligned day").font(.subheadline).foregroundStyle(Ink.muted)
-                    }
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 10) {
-                if !note.isEmpty {
-                    Text("Reflection").font(.headline)
-                    Text(note)
-                        .font(.body)
-                        .lineSpacing(4)
-                        .foregroundStyle(Ink.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    Text("Nothing written for this day.")
-                        .font(.body)
-                        .foregroundStyle(Ink.muted)
-                }
-                if entry != nil {
-                    Button { deleting = true } label: {
-                        Text("Delete")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(.red.opacity(0.9))
-                            .frame(minHeight: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(store.busy)
-                }
-                if deleteFailed {
-                    Text("Couldn’t delete this entry. Check your connection and retry.")
-                        .font(.footnote)
-                        .foregroundStyle(Ink.muted)
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Tasks").font(.headline)
-                    Spacer(minLength: 8)
-                    if !store.preview, store.state != nil, !PracticeActivity.daily.isEmpty {
-                        Text("\(tasks) of \(PracticeActivity.daily.count)")
-                            .font(.subheadline.monospacedDigit())
-                            .foregroundStyle(Ink.muted)
-                    }
-                }
-                if store.preview || store.state == nil {
-                    Text(store.preview ? "Tasks appear after you sign in." : "—")
-                        .font(.body)
-                        .foregroundStyle(Ink.muted)
-                } else if completed.isEmpty {
-                    Text("No tasks completed.")
-                        .font(.body)
-                        .foregroundStyle(Ink.muted)
-                } else {
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(completed) { activity in
+                    ForEach(completed) { activity in
+                        NavigationLink {
+                            CalendarTaskDetail(activity: activity, day: day)
+                        } label: {
                             HStack(spacing: 12) {
-                                Image(systemName: activity.icon)
-                                    .font(.body)
-                                    .foregroundStyle(Ink.mint)
-                                    .frame(width: 22)
-                                Text(activity.title).font(.body)
-                            }
-                        }
+                                Image(systemName: activity.icon).frame(width: 24)
+                                Text(activity.title)
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.caption)
+                            }.frame(minHeight: 44).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
                     }
-                }
-            }
-
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
+            } label: { Label("Completed Tasks", systemImage: "list.bullet").font(.body.weight(.medium)) }
+            .padding(.vertical, 16)
+            Divider()
+            DisclosureGroup(isExpanded: $notesExpanded) {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let note = entry?.note, !note.isEmpty {
+                        Text(note).textSelection(.enabled)
+                        HStack(spacing: 24) {
+                            Button("Edit") { editing = DayChoice(id: day) }.frame(minHeight: 44)
+                            Button("Delete", role: .destructive) { deleting = true }.frame(minHeight: 44).disabled(store.busy)
+                        }
+                    } else { Text("No notes for this day.").foregroundStyle(Ink.muted) }
+                    if deleteFailed { Text("Couldn’t delete the note. Please retry.").font(.footnote).foregroundStyle(Ink.muted) }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
+            } label: { Label("Notes", systemImage: "note.text").font(.body.weight(.medium)) }
+            .padding(.vertical, 16)
         }
-        .animation(.snappy(duration: 0.22), value: day)
         .onChange(of: day) { deleteFailed = false }
     }
 
     private func statusLine(_ key: String) -> String {
-        if store.preview { return "After sign-in" }
-        if store.state == nil { return "—" }
         switch store.standing(on: key) {
-        case .success: return "Commitment kept"
-        case .relapse: return "Relapse recorded"
-        case .open:
-            if let start = store.state?.start, key < start { return "Before you started" }
-            return key == store.today ? "No check-in yet" : "No check-in"
+        case .success: "I stayed committed"
+        case .relapse: "I had a setback"
+        case .open: "No check-in recorded."
         }
     }
 
 }
 
 struct DayEditor: View {
-    let day:String
-    @Environment(PracticeStore.self) var store
-    @Environment(Journey.self) var journey
-    @Environment(\.dismiss) var dismiss
+    let day: String
+    @Environment(PracticeStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
     @State private var note = ""
-    @State private var outcome = "unknown"
-    @State private var request = UUID()
+    @State private var saving = false
     @State private var attempted = false
-    @State private var deleting = false
-    @State private var detent = PresentationDetent.fraction(0.66)
     @FocusState private var writing: Bool
-    private struct Draft: Codable { let note,outcome:String }
-    private var file: URL? {
-        journey.client?.auth.currentUser.map { URL.applicationSupportDirectory.appending(path:"practice-\($0.id)-\(day).json") }
-    }
-    private var existing: PracticeState.Entry? { store.entry(on:day) }
-    private var checkin: Bool { !store.preview && day == store.today && !(store.state?.done.contains("checkin") ?? false) }
-    private var canSave: Bool {
-        guard !store.busy, note.count <= 4000, store.preview || store.state != nil else { return false }
-        return checkin || existing != nil || !note.isEmpty || outcome != "unknown"
-    }
-    private var scope: String {
-        if store.preview { return "Preview · saved only on this iPhone" }
-        if checkin { return "Only you can read this. Saving counts as today’s check-in." }
-        return day < store.today ? "Only you can read this. Past-day edits don’t earn coins." : "Only you can read this."
-    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment:.leading,spacing:20) {
-                    VStack(alignment:.leading,spacing:4) {
-                        SectionCaption(text:checkin ? "Today’s check-in" : existing == nil ? "New entry" : "Edit entry")
+                VStack(alignment: .leading, spacing: 20) {
+                    HStack {
                         Text(PracticeDay.long(day)).font(.title2).fontDesign(.serif)
+                        Spacer()
+                        Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
+                            .accessibilityLabel("Close note").disabled(saving)
                     }
-                    VStack(alignment:.leading,spacing:8) {
-                        Text("How did this day fit your goal?").font(.subheadline.weight(.semibold))
-                        Picker("Goal reflection",selection:$outcome) {
-                            Text("Unspecified").tag("unknown"); Text("Kept").tag("aligned"); Text("Relapse").tag("setback")
-                        }.pickerStyle(.segmented)
-                    }
-                    VStack(alignment:.leading,spacing:8) {
-                        Text("Private note").font(.subheadline.weight(.semibold))
-                        ZStack(alignment:.topLeading) {
-                            TextEditor(text:$note).focused($writing).scrollContentBackground(.hidden).padding(10).frame(minHeight:130)
-                            if note.isEmpty {
-                                Text("What happened, what helped, what you noticed…").foregroundStyle(Ink.muted)
-                                    .padding(.horizontal,15).padding(.vertical,18).allowsHitTesting(false)
-                            }
+                    TextEditor(text: $note)
+                        .focused($writing).scrollContentBackground(.hidden)
+                        .frame(minHeight: 220).padding(12)
+                        .background(Ink.surface, in: RoundedRectangle(cornerRadius: 18))
+                        .accessibilityLabel("Note")
+                        .onChange(of: note) { _, text in
+                            if text.count > 4000 { note = String(text.prefix(4000)) }
                         }
-                        .background(Ink.night.opacity(0.6),in:RoundedRectangle(cornerRadius:18))
-                        .overlay(RoundedRectangle(cornerRadius:18).strokeBorder(writing ? Ink.mint.opacity(0.5) : .white.opacity(0.07)))
-                        HStack(alignment:.top) {
-                            Text(scope).font(.footnote).foregroundStyle(Ink.muted)
-                            Spacer()
-                            Text("\(note.count)/4000").font(.caption).monospacedDigit().foregroundStyle(note.count > 4000 ? .red : Ink.muted)
-                        }
-                    }
-                    if attempted { Text("Your entry is still here. Retry when connected.").font(.footnote) }
-                    if existing != nil {
-                        Button(role:.destructive) { deleting = true } label: {
-                            Label("Delete entry",systemImage:"trash").font(.subheadline.weight(.semibold))
-                        }.disabled(store.busy)
-                    }
-                }.padding(.horizontal,22).padding(.top,8).padding(.bottom,22)
+                    if attempted { Text("Your note is still here. Please try again.").font(.footnote).foregroundStyle(Ink.muted) }
+                }.padding(24)
             }
             .scrollDismissesKeyboard(.interactively)
-            .background(Ink.surface)
-            .toolbar {
-                ToolbarItem(placement:.cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement:.confirmationAction) {
-                    Button(checkin ? "Check in" : "Save") { Task { await save() } }.fontWeight(.semibold).disabled(!canSave)
-                }
+            .background(Ink.night)
+            .toolbar(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .bottom) {
+                Button {
+                    Task {
+                        saving = true
+                        if await store.saveNote(day: day, note: note) { dismiss() }
+                        else { attempted = true }
+                        saving = false
+                    }
+                } label: {
+                    Text(saving ? "Saving…" : "Save").font(.headline)
+                        .foregroundStyle(Ink.night).frame(maxWidth: .infinity, minHeight: 56)
+                        .background(Ink.mint, in: RoundedRectangle(cornerRadius: 18))
+                }.buttonStyle(.plain)
+                .disabled(saving || store.busy || (!store.preview && store.state == nil))
+                .padding(24).background(Ink.night)
             }
         }
-        .presentationDetents([.fraction(0.66),.large],selection:$detent)
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(30)
-        .presentationBackground(Ink.surface)
-        .onChange(of:writing) { _,focused in if focused { detent = .large } }
-        .confirmationDialog("Delete this entry?",isPresented:$deleting,titleVisibility:.visible) {
-            Button("Delete entry",role:.destructive) {
-                Task {
-                    if await store.deleteEntry(day:day) { if let file { try? FileManager.default.removeItem(at:file) }; dismiss() }
-                    else { attempted = true }
-                }
-            }
-        } message: {
-            Text(store.preview ? "This removes the note from this iPhone." : "This clears the note and goal reflection for this day. Check-ins and earned coins stay.")
-        }
-        .onAppear {
-            note = existing?.note ?? ""; outcome = existing?.outcome ?? "unknown"
-            if let file, let data = try? Data(contentsOf:file), let d = try? JSONDecoder().decode(Draft.self,from:data) { note=d.note; outcome=d.outcome }
-        }
+        .presentationDetents([.large]).presentationDragIndicator(.visible)
+        .presentationBackground(Ink.night)
+        .interactiveDismissDisabled(saving)
+        .onAppear { note = store.note(on: day) }
     }
-    private func save() async {
-        if await store.saveEntry(day:day,request:request,note:note,outcome:outcome,checkin:checkin) {
-            if let file { try? FileManager.default.removeItem(at:file) }
-            dismiss()
-        } else {
-            attempted = true
-            if let file { try? JSONEncoder().encode(Draft(note:note,outcome:outcome)).write(to:file,options:[.atomic,.completeFileProtection]) }
+}
+
+private struct CalendarTaskDetail: View {
+    let activity: PracticeActivity
+    let day: String
+    @Environment(Journey.self) private var journey
+    var body: some View {
+        ProfilePage(title: activity.title) {
+            Label("Completed", systemImage: "checkmark.circle").foregroundStyle(Ink.muted)
+            if let task = TaskLibrary.task(activity.id) { Text(task.instructions) }
+            NavigationLink {
+                RecordingLibrary(owner: journey.recordingOwner, day: day, activity: activity.id)
+            } label: {
+                Label("Private recording", systemImage: "video").frame(minHeight: 44)
+            }
         }
     }
 }

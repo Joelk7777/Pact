@@ -1,630 +1,445 @@
+import FamilyControls
+import ManagedSettings
 import SwiftUI
 
 struct HomeScreen: View {
     @Environment(Journey.self) private var journey
     @Environment(PracticeStore.self) private var store
-    @Environment(ProfileStore.self) private var account
     @Environment(Blocking.self) private var blocking
     @Environment(AppearanceSettings.self) private var appearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.colorSchemeContrast) private var contrast
-    var sanctuary: SanctuaryID
-    @State private var openTask: DailyTask?
-    @State private var profile = false
-    @State private var notifications = false
-    @State private var reflection: DayChoice?
-    @State private var relapse = false
-    @State private var replaceRelapse = false
-    @State private var actionFailed = false
+    @ScaledMetric(relativeTo: .largeTitle) private var daySize = 68.0
+    @State private var sheet: Destination?
     @State private var needsAccount = false
-    @State private var keptPulse = 0
-    @State private var topInset: CGFloat = 59
-    @ScaledMetric(relativeTo: .largeTitle) private var dayMetric: CGFloat = 68
+    @State private var updatingTask = false
+    @State private var taskError: String?
+    @State private var celebration: PactCelebration?
+    @State private var pendingStreak: Int?
 
-    private var theme: SanctuaryTheme { sanctuary.theme }
-    private var calm: Bool { reduceMotion || appearance.reduceMotion }
-    private var daySize: CGFloat { min(dayMetric, typeSize.isAccessibilitySize ? 48 : 76) }
-    private var hairline: Color { contrast == .increased ? Platinum.secondary : Platinum.line }
+    var sanctuary: SanctuaryID
+    var showMilestones: () -> Void
+
+    private enum Destination: Identifiable {
+        case profile, notifications, checkIn, blockList, reclaimed, task(DailyTask)
+
+        var id: String {
+            switch self {
+            case .profile: "profile"
+            case .notifications: "notifications"
+            case .checkIn: "check-in"
+            case .blockList: "block-list"
+            case .reclaimed: "reclaimed"
+            case .task(let task): "task-" + task.id
+            }
+        }
+    }
+
+    private var streak: Int { max(0, store.state?.streak ?? 0) }
+    private var milestone: Int { max(1, store.state?.milestone ?? 7) }
+    private var checkedIn: Bool { store.standing(on: store.today) != .open }
+    private var dateLine: String {
+        var format = Date.FormatStyle.dateTime.weekday(.wide).month(.wide).day()
+        format.timeZone = PracticeDay.calendar.timeZone
+        return PracticeDay.date(store.today).formatted(format)
+    }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                journeyHero
-                VStack(alignment: .leading, spacing: 32) {
-                    if let state = store.state, !store.preview {
-                        MilestoneTrack(longest: state.longest, calm: calm)
-                    }
-                    stats
-                    checkIn
-                    tasks
-                    if actionFailed {
-                        Text("That didn’t save. Check your connection and try again.")
-                            .font(.footnote)
-                            .foregroundStyle(Platinum.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+        GeometryReader { viewport in
+            // Taller screens spread extra space across the list above the shared dock.
+            let room = min(1, max(0, (viewport.size.height - 530) / 210))
+            let gutter: CGFloat = viewport.size.width < 390 ? 20 : 24
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6 + 24 * room) {
+                    hero(room: room, topInset: viewport.safeAreaInsets.top, gutter: gutter)
+                    today(rowHeight: 44 + 27 * room, spacing: 4 + 2 * room)
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 4)
-                .padding(.bottom, 28)
+                .padding(.horizontal, gutter)
+                .padding(.top, 8 + 10 * room)
+                .padding(.bottom, 10)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
             }
-        }
-        .scrollIndicators(.hidden)
-        .scrollClipDisabled()
-        .background(Platinum.background)
-        .overlay(alignment: .top) {
-            LinearGradient(
-                stops: [
-                    .init(color: Platinum.background, location: 0),
-                    .init(color: Platinum.background.opacity(0.92), location: 0.45),
-                    .init(color: .clear, location: 1)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(height: topInset)
-            .ignoresSafeArea(edges: .top)
-            .allowsHitTesting(false)
+            .scrollIndicators(.hidden)
         }
         .background {
-            GeometryReader { geo in
-                Color.clear.preference(key: HomeTopInsetKey.self, value: geo.safeAreaInsets.top)
-            }
+            PactPalette.background
+                .overlay(alignment: .center) {
+                    RadialGradient(colors: [PactPalette.amber.opacity(0.07), .clear],
+                                   center: .center, startRadius: 10, endRadius: 270)
+                }
+                .ignoresSafeArea()
         }
-        .onPreferenceChange(HomeTopInsetKey.self) { if $0 > 0 { topInset = $0 } }
         .refreshable { await store.refresh() }
-        .animation(nil, value: sanctuary)
-        .sensoryFeedback(.success, trigger: keptPulse)
-        #if DEBUG
-        .onAppear {
-            if ProcessInfo.processInfo.arguments.contains("-openProfile") { profile = true }
-            if ProcessInfo.processInfo.arguments.contains("-openNotifications") { notifications = true }
+        .pactCelebration($celebration)
+        .onChange(of: store.state?.streak) { previous, current in
+            guard let previous, let current, current > previous else { return }
+            if sheet == nil { celebration = .streak(current) }
+            else { pendingStreak = current }
         }
-        #endif
-        .sheet(isPresented: $notifications) {
-            NavigationStack { NotificationSettingsScreen() }
-                .environment(account)
-                .presentationDragIndicator(.visible)
-                .presentationBackground(theme.background)
-        }
-        .sheet(item: $openTask) { task in
-            TaskDetail(task: task)
-                .presentationDragIndicator(.visible)
-                .presentationBackground(theme.background)
-        }
-        .sheet(isPresented: $profile) {
-            NavigationStack { ProfileScreen() }
-                .environment(journey)
-                .environment(store)
-                .environment(account)
-                .environment(blocking)
-                .environment(appearance)
-                .presentationDragIndicator(.visible)
-                .presentationBackground(theme.background)
-        }
-        .sheet(item: $reflection) { DayEditor(day: $0.id) }
-        .confirmationDialog("Record a setback?", isPresented: $relapse, titleVisibility: .visible) {
-            Button("Record setback", role: .destructive) { Task { await commit(kept: false) } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Today is saved as a setback and the current streak starts over. Your history, personal best, and milestones stay.")
-        }
-        .confirmationDialog("Change today to stayed committed?", isPresented: $replaceRelapse, titleVisibility: .visible) {
-            Button("Stayed committed") { Task { await commit(kept: true) } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This updates today’s record. It does not create a second check-in, and your earlier history stays.")
+        .sheet(item: $sheet, onDismiss: showPendingStreak) { route in
+            switch route {
+            case .profile: NavigationStack { ProfileScreen() }
+            case .notifications: NavigationStack { NotificationSettingsScreen() }
+            case .checkIn: DailyCheckInScreen()
+            case .blockList: BlockingPanel(blocking: blocking, listOnly: true)
+            case .reclaimed: reclaimedDetail
+            case .task(let task): TaskDetail(task: task)
+            }
         }
         .alert("Sign in to check in", isPresented: $needsAccount) {
             Button("Sign up or sign in") { journey.endPreview() }
             Button("Not now", role: .cancel) {}
         } message: {
-            Text("You’re looking around without an account. Check-ins, setbacks, and your streak are saved with an account.")
+            Text("Check-ins and your streak are saved with an account.")
         }
+        #if DEBUG
+        .onAppear {
+            if ProcessInfo.processInfo.arguments.contains("-openProfile") { sheet = .profile }
+            if ProcessInfo.processInfo.arguments.contains("-openNotifications") { sheet = .notifications }
+        }
+        #endif
     }
 
-    private var header: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 8) {
-                PactLogo(size: 22)
-                Text("Pact")
-                    .font(.system(size: 22, weight: .regular, design: .serif))
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Pact")
-            Spacer(minLength: 12)
-            Button { profile = true } label: {
-                Image(systemName: "person")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .background(Circle().fill(Color.black.opacity(0.42)))
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.7), lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Profile")
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 8)
+    private func showPendingStreak() {
+        guard let pendingStreak else { return }
+        self.pendingStreak = nil
+        if streak == pendingStreak { celebration = .streak(pendingStreak) }
     }
 
-    private var journeyHero: some View {
-        ZStack(alignment: .bottomLeading) {
-            SanctuaryArtwork(artwork: theme.artwork, alignment: .center)
-                .frame(maxWidth: .infinity)
-                .frame(height: heroHeight + topInset)
-                .overlay {
-                    LinearGradient(
-                        stops: [
-                            .init(color: .clear, location: 0.28),
-                            .init(color: Platinum.background.opacity(0.45), location: 0.62),
-                            .init(color: Platinum.background, location: 0.9),
-                            .init(color: Platinum.background, location: 1)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                }
+    private func artwork(topInset: CGFloat, gutter: CGFloat) -> some View {
+        GeometryReader { geometry in
+            // The landing edge is 56% down this artwork. Align it just above the stats,
+            // then dissolve the front face instead of mapping it to the device height.
+            let width = geometry.size.width + 2 * gutter
+            let landing = geometry.size.height + topInset + 6
+            let visibleHeight = landing + 138
+            let imageHeight = sanctuary == .threshold ? landing / 0.56 : visibleHeight
+
+            Image(sanctuary == .threshold ? "HomeLanding" : sanctuary.theme.artwork)
+                .resizable()
+                .frame(width: width, height: imageHeight)
+                .frame(width: width, height: visibleHeight, alignment: .top)
                 .clipped()
-                .padding(.top, -topInset)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 0) {
-                header
-                Spacer(minLength: 12)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(dateLine)
-                        .font(.caption.weight(.medium))
-                        .tracking(1.4)
-                        .foregroundStyle(.white.opacity(0.72))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    dayTitle
-                    Text(supportLine)
-                        .font(.body)
-                        .foregroundStyle(.white.opacity(0.82))
-                        .fixedSize(horizontal: false, vertical: true)
+                .mask {
+                    LinearGradient(stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: .black, location: 0.18),
+                        .init(color: .black, location: landing / visibleHeight),
+                        .init(color: .black.opacity(0.68), location: (landing + 45) / visibleHeight),
+                        .init(color: .clear, location: 1)
+                    ], startPoint: .top, endPoint: .bottom)
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 8)
-                .shadow(color: .black.opacity(0.45), radius: 16, y: 4)
-            }
+                .offset(x: -gutter, y: -topInset)
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: heroHeight)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
-    @ViewBuilder private var dayTitle: some View {
-        if store.preview {
-            Text("Sign in to keep a streak.")
-                .font(.system(size: min(daySize, 34), weight: .regular, design: .serif))
-                .foregroundStyle(.white)
-                .fixedSize(horizontal: false, vertical: true)
-        } else if let streak = store.state?.streak {
-            Text("Day \(streak)")
-                .font(.system(size: daySize, weight: .regular, design: .serif))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.55)
-                .contentTransition(.numericText(countsDown: false))
-                .accessibilityLabel("Day \(streak)")
-        } else {
-            ProgressView("Loading your journey")
-                .tint(.white)
+    private func hero(room: CGFloat, topInset: CGFloat, gutter: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            heroHeader(room: room)
+                .background(alignment: .top) { artwork(topInset: topInset, gutter: gutter) }
+            stats.padding(.top, 8 + 14 * room)
         }
     }
 
-    private var heroHeight: CGFloat {
-        let screen = UIScreen.main.bounds.height
-        let base: CGFloat = min(max(screen * 0.33, 260), 320)
-        return typeSize.isAccessibilitySize ? min(base, 250) : base
-    }
-
-    private var dateLine: String {
-        let key = store.state?.today ?? PracticeDay.localKey(.now)
-        var format = Date.FormatStyle.dateTime.weekday(.wide).month(.wide).day()
-        format.timeZone = PracticeDay.calendar.timeZone
-        return PracticeDay.date(key).formatted(format).uppercased()
-    }
-
-    private var supportLine: String {
-        if store.preview { return "Check-ins, setbacks, and your personal best are saved with your account." }
-        if store.standing(on: store.today) == .relapse { return "You can begin again today." }
-        if store.state == nil { return "Your day will appear here." }
-        if (store.state?.streak ?? 0) == 0 { return "Today can be the day you begin." }
-        return "You're keeping your commitment."
-    }
-
-    private var stats: some View {
-        HStack(alignment: .center, spacing: 0) {
-            stat(icon: "trophy", value: number(store.state?.longest), label: "Personal Best")
-            statRule
-            stat(icon: "checkmark.circle", value: tasksValue, label: "Tasks Completed")
-            statRule
-            stat(icon: "percent", value: consistencyValue, label: "Consistency")
-        }
-        .padding(.vertical, 18)
-        .padding(.horizontal, 6)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Platinum.surface))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(hairline, lineWidth: 1))
-        .accessibilityElement(children: .contain)
-    }
-
-    private var tasksValue: String {
-        guard !store.preview, let count = store.state?.tasksCompleted else { return "—" }
-        return String(count)
-    }
-
-    private var consistencyValue: String {
-        guard !store.preview, let percent = store.state?.reportedConsistency else { return "—" }
-        return "\(percent)%"
-    }
-
-    private func number(_ value: Int?) -> String {
-        guard !store.preview, let value else { return "—" }
-        return String(value)
-    }
-
-    private var statRule: some View {
-        Rectangle().fill(hairline).frame(width: 1, height: 52)
-    }
-
-    private func stat(icon: String, value: String, label: String) -> some View {
-        VStack(spacing: 6) {
-            Image(systemName: icon)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(Platinum.secondary)
-                .frame(height: 16)
-            Text(value)
-                .font(.system(size: typeSize.isAccessibilitySize ? 26 : 30, weight: .regular, design: .serif))
-                .monospacedDigit()
-                .foregroundStyle(Platinum.text)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(Platinum.secondary)
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(label), \(value)")
-    }
-
-    private var checkIn: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Daily Check-In")
-                    .font(.system(size: 28, weight: .regular, design: .serif))
-                    .foregroundStyle(Platinum.text)
-                Text(store.preview ? "Sign in to save today’s commitment." : "How did you do today?")
-                    .font(.subheadline)
-                    .foregroundStyle(Platinum.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if store.preview || store.state != nil {
-                if typeSize.isAccessibilitySize { Color.clear.frame(height: 36) }
-                checkActions
-                if let recorded {
-                    Text(recorded)
-                        .font(.footnote)
-                        .foregroundStyle(Platinum.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Button {
-                    reflection = DayChoice(id: store.today)
-                } label: {
-                    Label("Add a reflection", systemImage: "square.and.pencil")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Platinum.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 44)
+    private func heroHeader(room: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Image("HomeMark")
+                    .resizable().scaledToFit().frame(width: 38, height: 38)
+                    .accessibilityLabel("Pact")
+                Spacer()
+                Button { sheet = .profile } label: {
+                    Image(systemName: "person")
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(PactPalette.text)
+                        .frame(width: 36, height: 36)
+                        .background(Color(rgb: 0x272218).opacity(0.90), in: Circle())
+                        .overlay(Circle().strokeBorder(PactPalette.amber.opacity(0.36)))
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(store.busy)
-            } else {
-                ProgressView()
-                    .frame(maxWidth: .infinity, minHeight: 54)
+                .accessibilityLabel("Profile")
+                .padding(.trailing, -5)
             }
-        }
-    }
+            .padding(.bottom, 9 + 33 * room)
 
-    private var recorded: String? {
-        guard !store.preview else { return nil }
-        switch store.standing(on: store.today) {
-        case .success: return "Recorded for today. You can change it."
-        case .relapse: return "Recorded as a setback. You can change it."
-        case .open: return nil
-        }
-    }
+            Text(dateLine)
+                .font(.caption.weight(.semibold))
+                .tracking(2)
+                .textCase(.uppercase)
+                .foregroundStyle(PactPalette.text)
+            Text(store.state == nil && store.preview ? "Your Pact" : "Day \(max(1, streak))")
+                .font(.system(size: min(daySize * (0.82 + 0.24 * room), 96), design: .serif))
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .foregroundStyle(PactPalette.text)
+                .contentTransition(.numericText())
+                .animation(reduceMotion || appearance.reduceMotion ? nil : .easeOut(duration: 0.45), value: streak)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.bottom, 2 + 7 * room)
 
-    @ViewBuilder private var checkActions: some View {
-        let standing = store.standing(on: store.today)
-        let columns = typeSize.isAccessibilitySize
-        if columns {
-            VStack(spacing: 10) {
-                stayedButton(standing)
-                setbackButton(standing)
-            }
-        } else {
-            HStack(spacing: 10) {
-                stayedButton(standing)
-                setbackButton(standing)
-            }
-        }
-    }
-
-    private func stayedButton(_ standing: DayStanding) -> some View {
-        let filled = standing != .relapse
-        return Button {
-            if store.preview { needsAccount = true }
-            else if standing == .relapse { replaceRelapse = true }
-            else if standing == .open { Task { await commit(kept: true) } }
-        } label: {
-            checkLabel("Stayed committed", filled: filled, recorded: standing == .success)
-        }
-        .buttonStyle(PressStyle(calm: calm))
-        .disabled(!store.preview && (standing == .success || store.busy || store.state == nil))
-        .accessibilityHint(standing == .relapse ? "Updates today’s setback to a kept commitment" : "Records today as stayed committed")
-    }
-
-    private func setbackButton(_ standing: DayStanding) -> some View {
-        let filled = standing == .relapse
-        return Button {
-            if store.preview { needsAccount = true }
-            else if standing != .relapse { relapse = true }
-        } label: {
-            checkLabel("Had a setback", filled: filled, recorded: standing == .relapse)
-        }
-        .buttonStyle(PressStyle(calm: calm))
-        .disabled(!store.preview && (standing == .relapse || store.busy || store.state == nil))
-        .accessibilityHint("Records today as a setback")
-    }
-
-    private func checkLabel(_ title: String, filled: Bool, recorded: Bool) -> some View {
-        HStack(spacing: 8) {
-            if recorded {
-                Image(systemName: "checkmark")
-                    .font(.subheadline.weight(.bold))
-            }
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .minimumScaleFactor(0.85)
-        }
-        .foregroundStyle(filled ? Platinum.background : Platinum.text)
-        .frame(maxWidth: .infinity, minHeight: 54)
-        .padding(.horizontal, 10)
-        .background {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(filled ? Platinum.accent : Platinum.elevated)
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(filled ? Platinum.accent : hairline, lineWidth: 1)
-        }
-    }
-
-    private var tasks: some View {
-        let plan = store.tasks
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text("Today’s Tasks")
-                    .font(.system(size: 28, weight: .regular, design: .serif))
-                    .foregroundStyle(Platinum.text)
-                Spacer(minLength: 8)
-                if plan.plan != nil, !plan.tasks.isEmpty {
-                    Text("\(plan.doneCount) of \(plan.tasks.count) completed")
-                        .font(.subheadline)
+            Button(action: showMilestones) {
+                HStack(spacing: 12) {
+                    GeometryReader { geometry in
+                        Capsule().fill(.white.opacity(0.19))
+                            .overlay(alignment: .leading) {
+                                Capsule().fill(LinearGradient(colors: [PactPalette.amber, Color(rgb: 0xFFE1AE)], startPoint: .leading, endPoint: .trailing))
+                                    .frame(width: geometry.size.width * min(1, Double(streak) / Double(milestone)))
+                            }
+                    }
+                    .frame(height: 9)
+                    Text("\(streak) / \(milestone) days")
+                        .font(.caption.weight(.semibold))
                         .monospacedDigit()
-                        .foregroundStyle(Platinum.secondary)
-                        .multilineTextAlignment(.trailing)
                 }
-            }
-            if plan.plan == nil {
-                if let error = plan.error {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(error).font(.subheadline).foregroundStyle(Platinum.secondary)
-                        Button("Retry") { Task { await store.refresh() } }
-                            .font(.subheadline.weight(.semibold))
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    ProgressView("Loading today’s tasks")
-                        .frame(maxWidth: .infinity, minHeight: 72)
-                }
-            } else if plan.tasks.isEmpty {
-                Text("Nothing assigned today.")
-                    .font(.subheadline)
-                    .foregroundStyle(Platinum.secondary)
-                    .frame(minHeight: 44)
-            } else if typeSize.isAccessibilitySize {
-                VStack(spacing: 12) {
-                    ForEach(plan.tasks) { taskCard($0) }
-                }
-            } else {
-                Grid(horizontalSpacing: 10, verticalSpacing: 10) {
-                    GridRow(alignment: .top) {
-                        ForEach(plan.tasks) { taskCard($0) }
-                    }
-                }
-            }
-        }
-    }
-
-    private func taskCard(_ task: DailyTask) -> some View {
-        let done = store.tasks.isDone(task.id)
-        return Button { openTask = task } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top) {
-                    Image(systemName: task.icon)
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(Platinum.text)
-                        .frame(width: 36, height: 36)
-                        .background(Circle().fill(Platinum.elevated))
-                    Spacer(minLength: 0)
-                    Color.clear.frame(width: 28, height: 28)
-                }
-                Text(task.title)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Platinum.text)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                HStack(spacing: 4) {
-                    Text(task.duration)
-                        .font(.caption2)
-                        .foregroundStyle(Platinum.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Spacer(minLength: 2)
-                    reward(task)
-                }
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Platinum.surface))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(hairline, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .overlay(alignment: .topTrailing) {
-            Button { Task { actionFailed = !(await store.setTask(task.id, done: !done)) } } label: {
-                ZStack {
-                    Circle().fill(done ? Platinum.accent : Platinum.surface)
-                    Circle().strokeBorder(done ? Platinum.accent : hairline, lineWidth: 1.5)
-                    if done {
-                        Image(systemName: "checkmark")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(Platinum.background)
-                    }
-                }
-                .frame(width: 22, height: 22)
-                .frame(width: 44, height: 44)
+                .foregroundStyle(PactPalette.text)
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled((!store.preview && store.state == nil) || store.busy || store.tasks.busy)
-            .accessibilityLabel(done ? "Uncheck \(task.title)" : "Mark \(task.title) complete")
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityHint("Shows the task and lets you record")
-    }
+            .accessibilityLabel("Milestone progress")
+            .accessibilityValue("\(streak) of \(milestone) days")
+            .animation(reduceMotion || appearance.reduceMotion ? nil : .easeOut(duration: 0.5), value: streak)
 
-    @ViewBuilder private func reward(_ task: DailyTask) -> some View {
-        if store.preview {
-            Text("Preview")
-                .font(.caption2)
-                .foregroundStyle(Platinum.secondary)
-        } else {
-            Image("PactToken")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 16, height: 16)
-                .accessibilityHidden(true)
-            Text(rewardText(task))
-                .font(.caption2.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(Platinum.accent)
         }
     }
 
-    private func rewardText(_ task: DailyTask) -> String {
-        if let coins = store.tasks.coins(task.id) { return "+\(coins)" }
-        return "+5"
+    private var stats: some View {
+        HStack(spacing: 4) {
+            stat("Streak", action: showMilestones) {
+                statValue("\(streak)", unit: streak == 1 ? "day" : "days")
+            }
+            stat("Block list", action: { sheet = .blockList }) {
+                blockIcons
+            }
+            .accessibilityHint("Manage apps and websites")
+            stat("Reclaimed", action: { sheet = .reclaimed }) {
+                statValue("—", unit: "min")
+            }
+            .accessibilityValue("Unavailable")
+        }
     }
 
-    private func commit(kept: Bool) async {
-        guard !store.preview else { return }
-        let ok = await store.commit(kept: kept)
-        actionFailed = !ok
-        if ok && kept { keptPulse += 1 }
+    private func stat<Content: View>(_ title: String, action: @escaping () -> Void, @ViewBuilder value: () -> Content) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Text(title.uppercased())
+                    .font(.caption2.weight(.medium))
+                    .tracking(0.9)
+                    .foregroundStyle(PactPalette.amber)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                value()
+                    .frame(minHeight: 27)
+            }
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
-}
 
-/// Permanent day marks. Filled nodes follow the personal best, so a setback cannot erase them.
-private struct MilestoneTrack: View {
-    var longest: Int
-    var calm: Bool
-    private let marks: [(day: Int, title: String)] = [
-        (7, "First week"),
-        (14, "Two weeks"),
-        (30, "A month"),
-        (90, "A season"),
-        (365, "A year")
-    ]
+    private func statValue(_ value: String, unit: String) -> some View {
+        (Text(value).font(.title2.weight(.semibold)) + Text(" " + unit).font(.caption))
+            .foregroundStyle(PactPalette.ivory)
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.65)
+    }
 
-    var body: some View {
-        let earned = marks.filter { longest >= $0.day }
-        let next = marks.first { longest < $0.day }
-        VStack(alignment: .leading, spacing: 10) {
-            ZStack {
-                Capsule()
-                    .fill(Platinum.line)
-                    .frame(height: 2)
-                GeometryReader { geo in
-                    let span = CGFloat(max(marks.count - 1, 1))
-                    let filled = CGFloat(max(earned.count - 1, 0)) / span
-                    Capsule()
-                        .fill(Platinum.accent)
-                        .frame(width: max(0, geo.size.width * filled), height: 2)
-                        .frame(maxHeight: .infinity, alignment: .center)
-                        .animation(calm ? nil : .easeOut(duration: 0.35), value: longest)
-                }
-                HStack(spacing: 0) {
-                    ForEach(Array(marks.enumerated()), id: \.offset) { index, mark in
-                        node(earned: longest >= mark.day)
-                        if index < marks.count - 1 { Spacer(minLength: 4) }
+    private var blockIcons: some View {
+        let apps = Array(blocking.selection.applicationTokens.prefix(3))
+        let sites = Array(blocking.selection.webDomainTokens.prefix(3 - apps.count))
+        let categories = Array(blocking.selection.categoryTokens.prefix(3 - apps.count - sites.count))
+        return HStack(spacing: -2) {
+            if blocking.empty { blockIcon { Image(systemName: "plus") } }
+            ForEach(apps, id: \.self) { token in blockIcon { Label(token).labelStyle(.iconOnly) } }
+            ForEach(sites, id: \.self) { token in blockIcon { Label(token).labelStyle(.iconOnly) } }
+            ForEach(categories, id: \.self) { token in blockIcon { Label(token).labelStyle(.iconOnly) } }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func blockIcon<Content: View>(@ViewBuilder label: () -> Content) -> some View {
+        label()
+            .font(.caption.weight(.medium))
+            .foregroundStyle(PactPalette.ivory)
+            .saturation(0.25)
+            .frame(width: 26, height: 26)
+            .background(PactPalette.surface, in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(PactPalette.border))
+    }
+
+    private var reclaimedDetail: some View {
+        NavigationStack {
+            ContentUnavailableView("Time reclaimed", systemImage: "hourglass",
+                                   description: Text("Pact doesn’t measure minutes saved from blocked apps yet."))
+                .background(PactAtmosphere())
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { sheet = nil }
                     }
                 }
+        }
+    }
+
+    private func today(rowHeight: CGFloat, spacing: CGFloat) -> some View {
+        let plan = store.tasks
+        return VStack(alignment: .leading, spacing: spacing) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Today").font(.largeTitle).fontDesign(.serif).accessibilityAddTraits(.isHeader)
+                Spacer()
+                if plan.plan != nil {
+                    Text("\(plan.doneCount + (checkedIn ? 1 : 0)) of \(plan.tasks.count + 1)")
+                        .font(.subheadline)
+                        .foregroundStyle(PactPalette.muted)
+                        .monospacedDigit()
+                }
             }
-            .frame(height: 22)
-            .accessibilityHidden(true)
-            Text(caption(next: next, earned: earned.count))
+            .padding(.bottom, 5)
+
+            Button {
+                if checkedIn { showMilestones() }
+                else if store.preview { needsAccount = true }
+                else { sheet = .checkIn }
+            } label: {
+                HomeActionRow(icon: "calendar.badge.checkmark", title: "Daily check-in",
+                              detail: checkedIn ? "Checked in today" : "How are you feeling?",
+                              done: checkedIn, checkIn: true, rowHeight: rowHeight)
+            }
+            .buttonStyle(.plain)
+            .disabled(store.busy || (!store.preview && store.state == nil))
+
+            ForEach(plan.tasks) { task in
+                let done = plan.isDone(task.id)
+                HStack(spacing: 6) {
+                    Button { sheet = .task(task) } label: {
+                        HomeActionLabel(icon: task.icon, title: task.title,
+                                        detail: task.duration, coins: coinLabel(task, done: done), crossedOut: done)
+                            .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(store.tasks.preview ? "Opens task details. Sign in to earn coins." : "Opens task instructions and recording")
+
+                    Button {
+                        guard !updatingTask else { return }
+                        updatingTask = true
+                        taskError = nil
+                        Task {
+                            defer { updatingTask = false }
+                            if await store.setTask(task.id, done: !done) {
+                                if !done, let coins = plan.coins(task.id), coins > 0 {
+                                    celebration = .coins(coins)
+                                }
+                            } else {
+                                taskError = plan.error ?? "Couldn’t update this task. Try again."
+                            }
+                        }
+                    } label: {
+                        Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 21))
+                            .foregroundStyle(done ? PactPalette.amber : PactPalette.muted)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(updatingTask || plan.busy || store.busy)
+                    .accessibilityLabel(done ? "Uncheck \(task.title)" : "Complete \(task.title)")
+                    .padding(.trailing, -10)
+                }
+                .padding(.vertical, 2)
+            }
+
+            if let taskError {
+                Text(taskError).font(.footnote).foregroundStyle(PactPalette.muted)
+            }
+
+            if let error = plan.error, plan.plan == nil {
+                Text(error).font(.footnote).foregroundStyle(PactPalette.muted)
+                Button("Retry") { Task { await store.refresh() } }
+            } else if plan.plan == nil {
+                ProgressView("Loading today’s tasks").padding(.vertical, 8)
+            } else if plan.tasks.isEmpty {
+                Text("Nothing assigned today.").font(.subheadline).foregroundStyle(PactPalette.muted)
+            }
+        }
+        .foregroundStyle(PactPalette.text)
+    }
+
+    private func coinLabel(_ task: DailyTask, done: Bool) -> String? {
+        if done {
+            guard let coins = store.tasks.coins(task.id), coins > 0 else { return nil }
+            return "\(coins) coins"
+        }
+        return store.tasks.hasUploadedVideo(task.id) ? "10 coins" : "5–10 coins"
+    }
+
+}
+
+private struct HomeActionRow: View {
+    let icon: String
+    let title: String
+    let detail: String
+    var done = false
+    var checkIn = false
+    let rowHeight: CGFloat
+
+    var body: some View {
+        HStack(spacing: 6) {
+            HomeActionLabel(icon: icon, title: title, detail: detail, crossedOut: done && !checkIn)
+            Spacer(minLength: 6)
+            Image(systemName: done ? "checkmark.circle.fill" : checkIn ? "arrow.right" : "circle")
+                .font(.system(size: checkIn && !done ? 16 : 21, weight: .regular))
+                .foregroundStyle(done || checkIn ? PactPalette.amber : PactPalette.muted)
+                .frame(width: 44)
+                .padding(.trailing, -10)
+                .accessibilityHidden(true)
+        }
+        .frame(minHeight: rowHeight)
+        .padding(.vertical, 2)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(done ? "Complete" : "")
+    }
+}
+
+
+private struct HomeActionLabel: View {
+    let icon: String
+    let title: String
+    let detail: String
+    var coins: String?
+    var crossedOut = false
+
+    var body: some View {
+        HStack(spacing: 15) {
+            Image(systemName: icon)
+                .font(.title3)
+                .frame(width: 28)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                    .strikethrough(crossedOut)
+                HStack(spacing: 7) {
+                    Text(detail).foregroundStyle(PactPalette.muted)
+                    if let coins {
+                        Label {
+                            Text(coins)
+                        } icon: {
+                            Image("PactToken").resizable().scaledToFit().frame(width: 13, height: 13)
+                                .accessibilityHidden(true)
+                        }
+                        .foregroundStyle(crossedOut ? PactPalette.muted : PactPalette.amber)
+                    }
+                }
                 .font(.caption)
-                .foregroundStyle(Platinum.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibility(next: next, earned: earned))
-    }
-
-    private func node(earned: Bool) -> some View {
-        Circle()
-            .fill(earned ? Platinum.accent : Platinum.background)
-            .overlay(Circle().strokeBorder(earned ? Platinum.accent : Platinum.secondary.opacity(0.7), lineWidth: 1.5))
-            .frame(width: 11, height: 11)
-    }
-
-    private func caption(next: (day: Int, title: String)?, earned: Int) -> String {
-        if let next {
-            return earned > 0 ? "Kept · Next, \(next.title)" : "Next · \(next.title)"
-        }
-        return "Every milestone kept"
-    }
-
-    private func accessibility(next: (day: Int, title: String)?, earned: [(day: Int, title: String)]) -> String {
-        let kept = earned.isEmpty ? "None kept yet." : "Permanently kept: \(earned.map(\.title).joined(separator: ", "))."
-        let upcoming = next.map { "Next is \($0.title)." } ?? "Every milestone is kept."
-        return "Sanctuary milestones. \(kept) \(upcoming) A setback does not remove a kept milestone."
-    }
-}
-
-private struct HomeTopInsetKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
-private struct PressStyle: ButtonStyle {
-    var calm: Bool
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed && !calm ? 0.985 : 1)
-            .opacity(configuration.isPressed ? 0.9 : 1)
-            .animation(calm ? nil : .easeOut(duration: 0.16), value: configuration.isPressed)
+        .accessibilityElement(children: .combine)
     }
 }

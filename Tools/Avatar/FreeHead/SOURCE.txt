@@ -1,9 +1,0 @@
-Source avatar: pixiv legacy VRoid Studio HairSample_Male (beta).
-Original file bytes SHA256: 7aeca142dabbc26ba0f5b9c998c8f3cb6df341287d67788427ac837223785a3f
-Distribution mirror: https://github.com/madjin/vrm-samples/blob/master/vroid/beta/HairSample_Male.vrm
-Publisher explicitly lists HairSample_Male under CC0:
-https://vroid.pixiv.help/hc/en-us/articles/4402614652569-Do-VRoid-Studio-s-sample-models-come-with-conditions-of-use
-Embedded VRM 0.x metadata: title HairSample_Male, licenseName CC0, allowedUserName Everyone, commercialUssageName Allow.
-CC0 permits modification, redistribution and commercial use: https://creativecommons.org/publicdomain/zero/1.0/
-For Pact this covers shipping the adapted geometry and offering runtime changes to it. This determination is specific to this file.
-Candidate only; existing Pact application asset remains in place pending art approval.

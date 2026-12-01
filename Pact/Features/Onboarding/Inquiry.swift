@@ -22,7 +22,6 @@ enum Inquiry {
         InquiryChoice(id: "35_plus", title: "35 or older"),
         InquiryChoice(id: "unspecified", title: "Prefer not to say")
     ]
-    static let agesEditable = ages.filter { $0.id != "under13" }
     static let struggle = [
         InquiryChoice(id: "days", title: "A few days"),
         InquiryChoice(id: "weeks", title: "A few weeks"),
@@ -60,7 +59,7 @@ enum Inquiry {
     ]
 
     enum Page: Equatable {
-        case arrival, age, blocked, consent, struggle, last, urges, triggers, aim
+        case arrival, age, blocked, consent, struggle, last, urges, triggers, aim, reminders
 
         var counted: Bool {
             switch self {
@@ -71,10 +70,10 @@ enum Inquiry {
     }
 
     static func pages(for draft: JourneyDraft) -> [Page] {
-        var list: [Page] = [.arrival, .age]
+        var list: [Page] = [.age]
         if draft.ageBand == "under13" { return list + [.blocked] }
         if draft.younger { list.append(.consent) }
-        list.append(contentsOf: [.struggle, .last, .urges, .triggers, .aim])
+        list.append(contentsOf: [.arrival, .struggle, .last, .urges, .triggers, .aim, .reminders])
         return list
     }
 
@@ -83,19 +82,21 @@ enum Inquiry {
         case .arrival:
             ("Before you sign", "What brings you to Pact?", "One honest answer. It shapes where you start.")
         case .age:
-            ("A private detail", "How old are you?", "We keep an age range, not a birthday. You can skip this.")
+            ("A private detail", "How old are you?", "An age range is enough.")
         case .blocked:
             ("", "Pact is for ages 13 and up.", "If you’re younger than that, this isn’t the right place yet. Nothing from this step is saved to an account.")
         case .consent:
-            ("Before we go on", "A parent or guardian should know.", "Pact stores only the short answers you choose. It does not keep a history of the habit. Because you’re under 18, a parent or guardian needs to know you’re here and agree.")
+            ("Before we go on", "A parent or guardian should know.", "Pact stores only the short answers you choose. Because you’re under 18, talk with a parent or guardian before continuing. This acknowledgment records your answer.")
         case .struggle:
             ("You can skip this", younger ? "How long has this been hard?" : "How long have you struggled with this habit?", "A range is enough. You don’t need to explain it.")
         case .last:
             ("You can skip this", younger ? "When did this last get the better of you?" : "When did you last give in to this habit?", "This only sets how gently Pact starts with you.")
         case .urges:
-            ("Choose any that fit", "When are your urges strongest?", "Pact uses this for Panic and the kind of tasks you see.")
+            ("Select all that apply", "When is it usually hardest?", "Pact uses this for Panic and the kind of tasks you see.")
         case .triggers:
             ("Choose any that fit", "What usually triggers your urges?", "These stay as short labels on your account.")
+        case .reminders:
+            ("Optional", "When would a reminder help?", "Choose up to three daily times when a reminder would help.")
         case .aim:
             ("Last one", "What do you want to achieve?", "This sets your starting goal. You can change it later.")
         }
@@ -104,10 +105,15 @@ enum Inquiry {
 
 struct InquiryFlow: View {
     @Binding var draft: JourneyDraft
+    var calm: Bool = false
     var backToWelcome: () -> Void
     var logIn: () -> Void
     var finished: () -> Void
     @State private var terms = false
+    @State private var reminderPicker = false
+    @State private var reminderTime = Date.now
+    @State private var editingReminder: Int?
+    @State private var replacingSuggestions = false
 
     private var pages: [Inquiry.Page] { Inquiry.pages(for: draft) }
     private var page: Inquiry.Page {
@@ -124,13 +130,25 @@ struct InquiryFlow: View {
         let copy = Inquiry.prompt(page, younger: draft.younger)
         VStack(spacing: 0) {
             OnboardingBar(back: goBack, trailing: logIn).padding(.horizontal, 24)
+            ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
+                    Color.clear.frame(height: 0).id("questionTop").padding(.bottom, -22)
                     if page != .blocked && page != .consent {
+                        ProgressView(value: Double(draft.inquiry + 1), total: Double(pages.count))
+                            .tint(OnboardingScene.gold)
+                            .accessibilityLabel("Onboarding progress")
+                            .accessibilityValue(number)
                         Text(number)
                             .font(.caption.weight(.semibold))
                             .tracking(1.4)
                             .foregroundStyle(Platinum.accent)
+                    }
+                    if page.counted {
+                        BecomingLoopi(stage: 10 + pages.prefix(max(0, draft.inquiry)).filter(\.counted).count, calm: calm)
+                            .frame(height: 172)
+                            .frame(maxWidth: .infinity)
+                            .background(Color(rgb: 0x85817B), in: RoundedRectangle(cornerRadius: 22))
                     }
                     if !copy.kicker.isEmpty {
                         Text(copy.kicker)
@@ -154,13 +172,15 @@ struct InquiryFlow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollIndicators(.hidden)
+            .onChange(of: draft.inquiry) { _, _ in reader.scrollTo("questionTop", anchor: .top) }
+            }
             footer
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(OnboardingScene())
         .foregroundStyle(Platinum.text)
         .sheet(isPresented: $terms) {
             NavigationStack { TermsScreen() }
-                .presentationBackground(Color.black)
+                .presentationBackground(PactPalette.background)
         }
     }
 
@@ -181,7 +201,7 @@ struct InquiryFlow: View {
                         Image(systemName: draft.guardianAck ? "checkmark.circle.fill" : "circle")
                             .font(.title3)
                             .foregroundStyle(draft.guardianAck ? Platinum.highlight : Platinum.secondary)
-                        Text("A parent or guardian knows I’m using Pact and agrees.")
+                        Text("I’ve talked with a parent or guardian and they agree I can use Pact.")
                             .font(.body)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
@@ -200,11 +220,113 @@ struct InquiryFlow: View {
             single(Inquiry.last, selected: draft.lastEpisode) { draft.lastEpisode = $0 }
         case .urges:
             multi(Inquiry.times, selected: draft.urgeTimes) { toggle(&draft.urgeTimes, $0) }
+        case .reminders:
+            supportReminders
         case .triggers:
             multi(Inquiry.triggers, selected: draft.triggers) { toggle(&draft.triggers, $0) }
         case .aim:
             single(Inquiry.aims, selected: draft.aim) { draft.aim = $0 }
         }
+    }
+
+    private var supportReminders: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ChoiceRow(title: "Choose my times", selected: !draft.usesSuggestedSupportTimes && !draft.supportReminderMinutes.isEmpty) {
+                if draft.usesSuggestedSupportTimes || draft.supportReminderMinutes.isEmpty {
+                    openReminderPicker(replacingSuggestions: draft.usesSuggestedSupportTimes)
+                } else if let first = draft.supportReminderMinutes.first {
+                    openReminderPicker(editing: first)
+                }
+            }
+            if !draft.usesSuggestedSupportTimes && !draft.supportReminderMinutes.isEmpty {
+                ForEach(draft.supportReminderMinutes.sorted(), id: \.self) { minutes in
+                    HStack {
+                        Button(reminderDate(minutes).formatted(date: .omitted, time: .shortened)) {
+                            openReminderPicker(editing: minutes)
+                        }
+                        Spacer()
+                        Button {
+                            draft.supportReminderMinutes.removeAll { $0 == minutes }
+                        } label: {
+                            Image(systemName: "minus.circle")
+                                .frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel("Remove " + reminderDate(minutes).formatted(date: .omitted, time: .shortened))
+                    }
+                    .padding(.leading, 18)
+                    .buttonStyle(.plain)
+                }
+                if draft.supportReminderMinutes.count < 3 {
+                    Button("Add another time") { openReminderPicker() }
+                        .foregroundStyle(PactPalette.amber)
+                        .frame(minHeight: 44)
+                }
+            }
+            ChoiceRow(title: "Suggest times for me", selected: draft.usesSuggestedSupportTimes) {
+                let windows = [("morning", 480), ("afternoon", 780), ("evening", 1140), ("night", 1320)]
+                let matching = windows.filter { draft.urgeTimes.contains($0.0) }.map(\.1)
+                let candidates = matching + [480, 780, 1140]
+                var times: [Int] = []
+                for minutes in candidates where !times.contains(minutes) && times.count < 3 {
+                    times.append(minutes)
+                }
+                draft.supportReminderMinutes = times.sorted()
+                draft.usesSuggestedSupportTimes = true
+            }
+            if draft.usesSuggestedSupportTimes {
+                Text(draft.supportReminderMinutes.map {
+                    reminderDate($0).formatted(date: .omitted, time: .shortened)
+                }.joined(separator: " · "))
+                .font(.footnote)
+                .foregroundStyle(Platinum.secondary)
+            }
+            ChoiceRow(title: "No reminders", selected: draft.supportReminderMinutes.isEmpty) {
+                draft.supportReminderMinutes = []
+                draft.usesSuggestedSupportTimes = false
+            }
+        }
+        .sheet(isPresented: $reminderPicker) {
+            NavigationStack {
+                DatePicker("Reminder time", selection: $reminderTime, displayedComponents: .hourAndMinute)
+                    .datePickerStyle(.wheel)
+                    .labelsHidden()
+                    .accessibilityLabel("Reminder time")
+                    .navigationTitle("Reminder time")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel") { reminderPicker = false }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done", action: saveReminderTime)
+                        }
+                    }
+            }
+            .presentationDetents([.height(330)])
+        }
+    }
+
+    private func reminderDate(_ minutes: Int) -> Date {
+        Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60,
+                              second: 0, of: .now) ?? .now
+    }
+
+    private func openReminderPicker(editing: Int? = nil, replacingSuggestions: Bool = false) {
+        editingReminder = editing
+        self.replacingSuggestions = replacingSuggestions
+        reminderTime = reminderDate(editing ?? 1140)
+        reminderPicker = true
+    }
+
+    private func saveReminderTime() {
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: reminderTime)
+        let minutes = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+        var times = replacingSuggestions ? [] : draft.supportReminderMinutes
+        if let editingReminder { times.removeAll { $0 == editingReminder } }
+        if !times.contains(minutes) { times.append(minutes) }
+        draft.supportReminderMinutes = times.sorted()
+        draft.usesSuggestedSupportTimes = false
+        reminderPicker = false
     }
 
     private var footer: some View {
@@ -227,8 +349,8 @@ struct InquiryFlow: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.black)
-                .background(.white, in: Capsule())
+                .foregroundStyle(PactPalette.background)
+                .background(OnboardingScene.gold, in: Capsule())
                 .opacity(canContinue ? 1 : 0.35)
                 .disabled(!canContinue)
             }
@@ -243,7 +365,7 @@ struct InquiryFlow: View {
         case .age: !draft.ageBand.isEmpty
         case .blocked: false
         case .consent: draft.guardianAck
-        case .struggle, .last: true
+        case .struggle, .last, .reminders: true
         case .urges: !draft.urgeTimes.isEmpty
         case .triggers: !draft.triggers.isEmpty
         case .aim: !draft.aim.isEmpty
@@ -311,188 +433,11 @@ struct ChoiceRow: View {
             }
             .padding(.horizontal, 18)
             .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-            .background(selected ? Color.white.opacity(0.06) : Color.clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(selected ? PactPalette.amber.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(selected ? Platinum.accent : Platinum.line, lineWidth: 1))
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-/// One still frame between the questions and the signature. Uses the existing summit artwork.
-struct CommitmentBridge: View {
-    var calm: Bool
-    var back: () -> Void
-    var proceed: () -> Void
-    @State private var shown = false
-
-    var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            GeometryReader { g in
-                Image("Summit")
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: g.size.width, height: g.size.height * 0.62)
-                    .clipped()
-                    .overlay(LinearGradient(stops: [
-                        .init(color: .clear, location: 0.35),
-                        .init(color: .black, location: 1)
-                    ], startPoint: .top, endPoint: .bottom))
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .opacity(shown || calm ? 1 : 0)
-            }
-            .ignoresSafeArea()
-            .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 0) {
-                OnboardingBar(back: back).padding(.horizontal, 24)
-                Spacer()
-                Text("Your past doesn’t define your future.")
-                    .font(.system(size: 40, weight: .regular, design: .serif))
-                    .tracking(-0.8)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                Text("You’ve taken the first step toward change. Now it’s time to make a commitment to yourself.")
-                    .font(.body)
-                    .foregroundStyle(Platinum.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 16)
-                Button(action: proceed) {
-                    Text("Make my Pact")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity, minHeight: 56)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.black)
-                .background(.white, in: Capsule())
-                .padding(.top, 28)
-            }
-            .padding(.horizontal, 26)
-            .padding(.bottom, 12)
-            .foregroundStyle(.white)
-            .opacity(shown || calm ? 1 : 0)
-            .offset(y: shown || calm ? 0 : 12)
-        }
-        .onAppear {
-            guard !calm else { return }
-            withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.9)) { shown = true }
-        }
-    }
-}
-
-/// Profile editor for the same coded answers, after onboarding.
-struct PracticeFocusScreen: View {
-    @Environment(ProfileStore.self) private var profile
-    @Environment(\.dismiss) private var dismiss
-    @State private var arrival = ""
-    @State private var ageBand = ""
-    @State private var guardianAck = false
-    @State private var struggle = ""
-    @State private var lastEpisode = ""
-    @State private var urgeTimes: [String] = []
-    @State private var triggers: [String] = []
-    @State private var aim = ""
-    @State private var message: String?
-    @State private var saving = false
-
-    private var younger: Bool { ageBand == "13_15" || ageBand == "16_17" }
-
-    var body: some View {
-        ProfilePage(title: "Your answers") {
-            Text("These stay short on purpose. Pact uses them for your goal, daily tasks, and Panic. It doesn’t keep a written history.")
-                .font(.subheadline)
-                .foregroundStyle(Ink.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            group("What brings you here", Inquiry.arrival, single: arrival) { arrival = $0 }
-            group("Age range", Inquiry.agesEditable, single: ageBand) { ageBand = $0 }
-            if younger {
-                Button { guardianAck.toggle() } label: {
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: guardianAck ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(guardianAck ? Platinum.highlight : Ink.muted)
-                        Text("A parent or guardian knows I’m using Pact and agrees.")
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                    }
-                }
-                .buttonStyle(.plain)
-            }
-            optionalGroup("How long it’s been hard", Inquiry.struggle, single: struggle) { struggle = $0 }
-            optionalGroup("When it last happened", Inquiry.last, single: lastEpisode) { lastEpisode = $0 }
-            group("When urges are strongest", Inquiry.times, many: urgeTimes) { toggle(&urgeTimes, $0) }
-            group("What usually triggers them", Inquiry.triggers, many: triggers) { toggle(&triggers, $0) }
-            group("What you want", Inquiry.aims, single: aim) { aim = $0 }
-            if let message {
-                Text(message).font(.footnote).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
-            }
-            Button {
-                Task { await save() }
-            } label: {
-                Text(saving ? "Saving" : "Save answers")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 52)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.black)
-            .background(.white, in: Capsule())
-            .disabled(saving || aim.isEmpty || arrival.isEmpty || urgeTimes.isEmpty || triggers.isEmpty || (younger && !guardianAck))
-            .opacity(aim.isEmpty || arrival.isEmpty ? 0.4 : 1)
-        }
-        .task {
-            if !profile.loaded { await profile.refresh() }
-            arrival = profile.arrival
-            ageBand = profile.ageBand
-            guardianAck = profile.guardianAck
-            struggle = profile.struggle
-            lastEpisode = profile.lastEpisode
-            urgeTimes = profile.urgeTimes
-            triggers = profile.triggers
-            aim = profile.aim
-        }
-    }
-
-    private func group(_ title: String, _ options: [InquiryChoice], single: String? = nil, many: [String]? = nil, choose: @escaping (String) -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.headline)
-            ForEach(options) { option in
-                let on = many?.contains(option.id) ?? (single == option.id)
-                ChoiceRow(title: option.title, selected: on) { choose(option.id) }
-            }
-        }
-    }
-
-    private func optionalGroup(_ title: String, _ options: [InquiryChoice], single: String, choose: @escaping (String) -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.headline)
-            ChoiceRow(title: "Prefer not to say", selected: single.isEmpty) { choose("") }
-            ForEach(options) { option in
-                ChoiceRow(title: option.title, selected: single == option.id) { choose(option.id) }
-            }
-        }
-    }
-
-    private func toggle(_ values: inout [String], _ id: String) {
-        if let index = values.firstIndex(of: id) { values.remove(at: index) }
-        else { values.append(id) }
-    }
-
-    private func save() async {
-        saving = true
-        defer { saving = false }
-        let saved = await profile.saveFocus(
-            arrival: arrival,
-            ageBand: ageBand == "unspecified" ? "" : ageBand,
-            guardianAck: younger && guardianAck,
-            struggle: struggle,
-            lastEpisode: lastEpisode,
-            urgeTimes: urgeTimes,
-            triggers: triggers,
-            aim: aim)
-        if saved { dismiss() }
-        else { message = profile.error ?? "Couldn’t save these answers." }
     }
 }

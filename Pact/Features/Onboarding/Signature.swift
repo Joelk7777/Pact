@@ -70,14 +70,14 @@ struct InkPad: UIViewRepresentable {
     /// Dark mode inverts PencilKit ink, so a white pen draws black. A light canvas keeps the stroke white on black paper.
     private func applyAppearance(_ canvas: SignatureCanvas) {
         canvas.overrideUserInterfaceStyle = .light
-        canvas.backgroundColor = .black
+        canvas.backgroundColor = UIColor(PactPalette.surface)
         canvas.isOpaque = true
-        canvas.tool = PKInkingTool(.pen, color: .white, width: 3.2)
+        canvas.tool = PKInkingTool(.pen, color: UIColor(PactPalette.ivory), width: 3.2)
     }
 
     private func whitened(_ drawing: PKDrawing) -> PKDrawing {
         PKDrawing(strokes: drawing.strokes.map { stroke in
-            PKStroke(ink: PKInk(.pen, color: .white), path: stroke.path, transform: stroke.transform, mask: stroke.mask)
+            PKStroke(ink: PKInk(.pen, color: UIColor(PactPalette.ivory)), path: stroke.path, transform: stroke.transform, mask: stroke.mask)
         })
     }
 }
@@ -107,41 +107,62 @@ final class SignatureCanvas: PKCanvasView {
     }
 }
 
-/// A short confirmation after the signature, then the account or the home screen.
-struct SealConfirmation: View {
-    var signed: Bool
-    var drawing: PKDrawing
-    var calm: Bool
-    var done: () -> Void
-    @State private var shown = false
+struct LoopiTransformation: View {
+    let drawing: PKDrawing
+    let calm: Bool
+    let done: () -> Void
+    @State private var complete = false
+    @State private var calmStage = 18
+    @State private var trace: CGFloat = 0
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.94).ignoresSafeArea()
-            VStack(spacing: 18) {
-                if signed, !drawing.strokes.isEmpty {
-                    SignatureMark(drawing: drawing, color: .white)
-                        .frame(height: 88)
-                        .opacity(shown ? 1 : 0)
-                        .scaleEffect(shown || calm ? 1 : 0.96)
+            OnboardingScene()
+            VStack(spacing: 8) {
+                BecomingLoopi(stage: calm ? calmStage : 3, calm: calm, waving: true)
+                    .frame(height: 260)
+                ZStack {
+                    if !drawing.strokes.isEmpty {
+                        SignatureMark(drawing: drawing, color: OnboardingScene.ivory)
+                            .frame(width: 140, height: 52)
+                            .opacity(calm || complete ? 0 : 1)
+                    }
+                    if !calm {
+                        Path { path in
+                            path.move(to: CGPoint(x: 74, y: 61))
+                            path.addQuadCurve(to: CGPoint(x: 90, y: 0), control: CGPoint(x: 136, y: 26))
+                        }
+                        .trim(from: max(0, trace-0.48), to: trace)
+                        .stroke(OnboardingScene.gold, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .frame(width: 160, height: 65)
+                        .opacity(complete ? 0 : 1)
+                    }
                 }
-                Capsule()
-                    .fill(Platinum.accent)
-                    .frame(width: shown || calm ? 64 : 10, height: 1.5)
-                Text("Sealed.")
-                    .font(.system(size: 34, weight: .regular, design: .serif))
-                    .opacity(shown || calm ? 1 : 0)
+                Text("Your promise, brought to life.")
+                    .font(.title).fontDesign(.serif)
+                    .multilineTextAlignment(.center)
+                    .opacity(complete || calm ? 1 : 0)
             }
-            .foregroundStyle(.white)
+            .padding(24)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Your pact is sealed")
-        .onAppear {
-            withAnimation(.easeOut(duration: calm ? 0.15 : 0.45)) { shown = true }
-            Task {
-                try? await Task.sleep(for: calm ? .milliseconds(420) : .milliseconds(1100))
+        .sensoryFeedback(.success, trigger: complete)
+        .task {
+            do {
+                if calm {
+                    try await Task.sleep(for: .milliseconds(650))
+                    calmStage = 19
+                    try await Task.sleep(for: .milliseconds(700))
+                    calmStage = 4
+                    try await Task.sleep(for: .milliseconds(700))
+                    calmStage = 4
+                } else {
+                    withAnimation(.easeInOut(duration: 1.5)) { trace = 1 }
+                    try await Task.sleep(for: .milliseconds(2260))
+                    withAnimation(.easeOut(duration: 0.3)) { complete = true }
+                }
+                try await Task.sleep(for: .milliseconds(calm ? 800 : 1050))
                 done()
-            }
+            } catch { return }
         }
     }
 }
@@ -168,181 +189,5 @@ struct SignatureMark: View {
             }
         }
         .accessibilityLabel("Your handwritten signature")
-    }
-}
-
-struct PactSealCeremony: View {
-    var signed: Bool
-    var drawing: PKDrawing
-    var calm: Bool
-    var begin: () -> Void
-    @State private var started = Date.now
-    @State private var sealed = false
-    @State private var began = false
-    @State private var faded = false
-
-    var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            if calm || !signed {
-                quiet
-            } else {
-                TimelineView(.animation(minimumInterval: 1 / 60)) { timeline in
-                    ritual(min(3.4, timeline.date.timeIntervalSince(started)))
-                }
-            }
-        }
-        .foregroundStyle(Ink.text)
-        .task {
-            if calm || !signed {
-                withAnimation(.easeInOut(duration: calm ? 0.2 : 0.45)) { faded = true }
-            }
-            try? await Task.sleep(for: .seconds(calm || !signed ? 1.4 : 4.2))
-            guard !Task.isCancelled, !began else { return }
-            sealed = true
-            began = true
-            begin()
-        }
-        .sensoryFeedback(.success, trigger: sealed)
-    }
-
-    private var quiet: some View {
-        VStack(spacing: 18) {
-            Spacer()
-            sealMark.opacity(faded ? 1 : 0)
-            sealedCopy.opacity(faded ? 1 : 0)
-            Spacer()
-        }
-        .padding(.horizontal, 26)
-        .padding(.bottom, 12)
-    }
-
-    private func ritual(_ time: Double) -> some View {
-        let settle = smooth(time, 0, 0.6)
-        let fold = smooth(time, 0.6, 1.4)
-        let box = smooth(time, 1.25, 1.75)
-        let lower = smooth(time, 1.45, 2.2)
-        let lid = smooth(time, 1.75, 2.35)
-        let glow = max(0, 1 - abs(time - 2.35) / 0.35)
-        let seal = smooth(time, 2.4, 2.95)
-        return VStack(spacing: 0) {
-            Spacer(minLength: 8)
-            ZStack {
-                boxView(open: 1 - lid, glow: glow).opacity(box)
-                foldingCard(fold: fold)
-                    .scaleEffect(1 - 0.46 * fold)
-                    .offset(y: (1 - settle) * 36 + lower * 28)
-                    .opacity(lower > 0.82 ? 0 : 1 - lower)
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 280)
-            .background(Color.black.opacity(0.28 * settle).ignoresSafeArea())
-            VStack(spacing: 10) {
-                sealMark.opacity(seal)
-                sealedCopy.opacity(seal)
-            }
-            .padding(.top, 8)
-            Spacer(minLength: 8)
-        }
-        .padding(.horizontal, 26)
-        .padding(.bottom, 12)
-    }
-
-    private func foldingCard(fold: Double) -> some View {
-        let angle = fold * 178
-        return ZStack(alignment: .top) {
-            if fold < 0.02 {
-                ZStack(alignment: .bottomLeading) {
-                    Ink.card
-                    if !drawing.strokes.isEmpty {
-                        SignatureMark(drawing: drawing).padding(.horizontal, 22).padding(.bottom, 34)
-                    }
-                    Rectangle().fill(Ink.line).frame(height: 1).padding(.horizontal, 16).padding(.bottom, 22)
-                }
-            } else {
-                VStack(spacing: 0) {
-                    Color.clear.frame(height: 78)
-                    cardHalf(showsInk: fold < 0.08)
-                }
-                cardHalf(showsInk: false)
-                    .overlay(Ink.card.opacity(angle > 90 ? 1 : 0))
-                    .rotation3DEffect(.degrees(-angle), axis: (x: 1, y: 0, z: 0), anchor: .bottom, perspective: 0.55)
-            }
-        }
-        .frame(width: 280, height: 156)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
-        .shadow(color: .black.opacity(0.28), radius: 16, y: 8)
-    }
-
-    private func cardHalf(showsInk: Bool) -> some View {
-        ZStack(alignment: .bottomLeading) {
-            Ink.card
-            if showsInk, !drawing.strokes.isEmpty {
-                SignatureMark(drawing: drawing).padding(.horizontal, 18).padding(.bottom, 26)
-            } else if showsInk {
-                Text(promise)
-                    .font(.caption)
-                    .foregroundStyle(Ink.muted)
-                    .padding(16)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            }
-            Rectangle().fill(Ink.line).frame(height: 1).padding(.horizontal, 16).padding(.bottom, 16)
-        }
-        .frame(height: 78)
-        .clipped()
-    }
-
-    private func boxView(open: Double, glow: Double) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Ink.card)
-                .frame(width: 168, height: 78)
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Ink.night)
-                .frame(width: 148, height: 18)
-                .offset(y: -24)
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color(rgb: 0x121615))
-                .frame(width: 168, height: 22)
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Ink.line, lineWidth: 1))
-                .rotation3DEffect(.degrees(-68 * open), axis: (x: 1, y: 0, z: 0), anchor: .bottom, perspective: 0.6)
-                .offset(y: -40)
-            Capsule()
-                .fill(Ink.mint)
-                .frame(width: 132, height: 2)
-                .blur(radius: 1.5)
-                .opacity(0.85 * glow)
-                .offset(y: -28)
-        }
-        .shadow(color: .black.opacity(0.35), radius: 18, y: 10)
-    }
-
-    private var sealMark: some View {
-        Image(systemName: "checkmark")
-            .font(.title3.weight(.semibold))
-            .foregroundStyle(Ink.night)
-            .frame(width: 48, height: 48)
-            .background(Ink.mint, in: Circle())
-            .accessibilityHidden(true)
-    }
-
-    private var sealedCopy: some View {
-        VStack(spacing: 8) {
-            Text("Your pact is sealed.")
-                .font(.system(size: 34, weight: .regular, design: .serif))
-                .multilineTextAlignment(.center)
-            Text("One choice. One day at a time.")
-                .font(.body)
-                .foregroundStyle(Ink.muted)
-                .multilineTextAlignment(.center)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func smooth(_ time: Double, _ start: Double, _ end: Double) -> Double {
-        let amount = min(1, max(0, (time - start) / (end - start)))
-        return amount * amount * (3 - 2 * amount)
     }
 }

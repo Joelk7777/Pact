@@ -13,8 +13,8 @@ enum PactTab: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .home: "house"
-        case .calendar: "calendar"
-        case .avatar: "person.crop.square"
+        case .calendar: "calendar.badge.checkmark"
+        case .avatar: "person"
         case .community: "person.2"
         }
     }
@@ -40,16 +40,23 @@ struct PactShell: View {
                     NavigationStack {
                         VStack(spacing: 0) {
                             Group {
-                                if tab == .home { HomeScreen(sanctuary: appearance.sanctuary) }
-                                else if tab == .calendar { CalendarScreen(sanctuary: appearance.sanctuary) }
-                                else if tab == .avatar { AvatarStudio(sanctuary: appearance.sanctuary, active: selected == .avatar) }
-                                else { CommunityScreen(sanctuary: appearance.sanctuary) }
+                                if tab == .home {
+                                    HomeScreen(
+                                        sanctuary: appearance.sanctuary,
+                                        showMilestones: { selected = .calendar }
+                                    )
+                                }
+                                else if tab == .calendar { CalendarScreen() }
+                                else if tab == .avatar { LoopiScreen(owner: journey.recordingOwner ?? "local", active: selected == .avatar && scenePhase == .active).id(journey.recordingOwner) }
+                                else { CommunityScreen() }
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .layoutPriority(-1)
-                            dock(theme).fixedSize(horizontal: false, vertical: true).layoutPriority(1)
                         }
-                        .background(tab == .home ? Platinum.background : theme.background)
+                        .safeAreaInset(edge: .bottom, spacing: 0) {
+                            dock.fixedSize(horizontal: false, vertical: true)
+                        }
+                        .background(PactPalette.background.ignoresSafeArea())
                         .toolbar(.hidden, for: .navigationBar)
                     }
                     .opacity(selected == tab ? 1 : 0)
@@ -86,16 +93,14 @@ struct PactShell: View {
         }
     }
 
-    private func dock(_ theme: SanctuaryTheme) -> some View {
-        VStack(spacing: 10) {
-            if selected != .avatar {
-                HStack(spacing: 10) {
-                    BlockNowBar(blocking: blocking) { showBlocking = true }
-                    PanicChip { panic = true }
-                }
-                .padding(.horizontal, 20)
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
+    private var dock: some View {
+        VStack(spacing: 9) {
+            HStack(spacing: 10) {
+                BlockNowBar(blocking: blocking, homepageStyle: true) { showBlocking = true }
+                PanicChip { panic = true }
             }
+            .padding(.horizontal, 24)
+            .transition(.opacity.combined(with: .move(edge: .bottom)))
             HStack(spacing: 0) {
                 ForEach(PactTab.allCases) { tab in
                     Button { selected = tab } label: {
@@ -109,10 +114,10 @@ struct PactShell: View {
                                     .minimumScaleFactor(0.8)
                             }
                         }
-                        .foregroundStyle(selected == tab ? Platinum.background : Platinum.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .foregroundStyle(selected == tab ? PactPalette.text : PactPalette.muted)
+                        .frame(maxWidth: .infinity, minHeight: 49)
                         .background {
-                            if selected == tab { Capsule().fill(Platinum.highlight) }
+                            if selected == tab { Capsule().fill(LinearGradient(colors: [Color(rgb: 0x352C20), Color(rgb: 0x191713)], startPoint: .topLeading, endPoint: .bottomTrailing)) }
                         }
                         .contentShape(Capsule())
                     }
@@ -121,14 +126,12 @@ struct PactShell: View {
                     .accessibilityAddTraits(selected == tab ? .isSelected : [])
                 }
             }
-            .padding(4)
-            .background(Capsule().fill(Platinum.background))
-            .overlay(Capsule().strokeBorder(Platinum.line, lineWidth: 1))
-            .padding(.horizontal, 20)
+            .padding(3)
+            .padding(.horizontal, 24)
         }
-        .padding(.top, 8)
-        .padding(.bottom, 6)
-        .background(selected == .home ? Platinum.background : theme.background)
+        .padding(.top, 6)
+        .padding(.bottom, 12)
+        .background(PactPalette.background)
         .zIndex(2)
     }
 
@@ -144,7 +147,7 @@ struct PactShell: View {
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-tabCalendar") { return .calendar }
-        if args.contains("-tabAvatar") { return .avatar }
+        if args.contains("-tabAvatar") || args.contains("-tabLoopi") { return .avatar }
         if args.contains("-tabCommunity") { return .community }
         #endif
         return .home

@@ -1,10 +1,10 @@
 import SwiftUI
 
-let promise = "Today, I choose to take a step toward the person I want to become."
+let promise = "I commit to building healthier habits, respecting my progress, and continuing to move forward, even when things get difficult."
 
 /// White ink on dark paper — high-contrast for the signature stroke.
-let pactInk = Color.white
-let pactPaper = Color.black
+let pactInk = OnboardingScene.ivory
+let pactPaper = Color(rgb: 0x221F1B)
 
 /// What signing the pact commits someone to. Younger accounts see the same promises without explicit wording.
 func pactTerms(explicit: Bool) -> [(title: String, detail: String)] {
@@ -40,7 +40,7 @@ struct PactTermsList: View {
     }
 }
 
-/// Read the commitment, then sign it — comes after WelcomeGate.
+/// Read and sign the personal commitment.
 struct PactSigning: View {
     @Binding var draft: JourneyDraft
     var busy: Bool
@@ -61,6 +61,7 @@ struct PactSigning: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    BecomingLoopi(stage: 18, calm: true).frame(height: 76).frame(maxWidth: .infinity)
                     Text("Personal commitment")
                         .font(.caption.weight(.semibold))
                         .tracking(1.6)
@@ -98,7 +99,7 @@ struct PactSigning: View {
                     .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
                     .padding(.top, 28)
 
-                    Text("Your pact is private to your account. It isn’t a legal contract — it’s your word to yourself.")
+                    Text("Your commitment and any handwritten signature are saved privately with your account. This is a personal promise.")
                         .font(.footnote)
                         .foregroundStyle(.white.opacity(0.5))
                         .fixedSize(horizontal: false, vertical: true)
@@ -133,13 +134,13 @@ struct PactSigning: View {
                 .accessibilityValue(understood ? "Checked" : "Unchecked")
 
                 Button(action: sign) {
-                    Text("Seal my Pact").font(.headline)
+                    Text("Sign my Pact").font(.headline)
                         .frame(maxWidth: .infinity, minHeight: 56)
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.black)
-                .background(.white, in: Capsule())
+                .foregroundStyle(PactPalette.background)
+                .background(OnboardingScene.gold, in: Capsule())
                 .opacity(ready ? 1 : 0.35)
                 .disabled(!ready || busy)
                 .animation(.easeOut(duration: 0.2), value: ready)
@@ -157,9 +158,9 @@ struct PactSigning: View {
             .padding(.top, 10)
         }
         .padding(.bottom, 6)
-        .foregroundStyle(.white)
-        .tint(.white)
-        .background(Color.black.ignoresSafeArea())
+        .foregroundStyle(PactPalette.text)
+        .tint(OnboardingScene.gold)
+        .background(OnboardingScene())
     }
 
     private var signaturePad: some View {
@@ -169,10 +170,10 @@ struct PactSigning: View {
                 .tracking(1.2)
                 .foregroundStyle(.white.opacity(0.7))
             ZStack(alignment: .bottomLeading) {
-                Color.black
+                pactPaper
                 InkPad(ink: $draft.ink, canvasWidth: $draft.inkWidth, canvasHeight: $draft.inkHeight, drawing: $drawing)
                     .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                Rectangle().fill(Color.white.opacity(0.55)).frame(height: 1)
+                Rectangle().fill(OnboardingScene.ivory.opacity(0.55)).frame(height: 1)
                     .padding(.bottom, 28)
                     .allowsHitTesting(false)
                 if !signed {

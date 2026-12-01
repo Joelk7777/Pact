@@ -22,7 +22,7 @@ struct AccountInput {
     }
 }
 
-/// Sign up or log in, in the same black world as the rest of onboarding.
+/// Account entry points for onboarding.
 struct AccountScreen: View {
     @Bindable var journey: Journey
     var logIn: Bool
@@ -42,15 +42,16 @@ struct AccountScreen: View {
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
         }
-        .foregroundStyle(.white)
-        .tint(.white)
-        .background(Color.black.ignoresSafeArea())
+        .foregroundStyle(PactPalette.text)
+        .tint(PactPalette.amber)
+        .background(OnboardingScene())
     }
 }
 
 struct AccountGate: View {
     @Bindable var journey: Journey
     @State private var mode: Mode
+    @State private var showSignedInActions: Bool
     @State private var name = ""
     @State private var email = ""
     @State private var password = ""
@@ -64,9 +65,10 @@ struct AccountGate: View {
     init(journey: Journey, logIn: Bool = false) {
         self.journey = journey
         _mode = State(initialValue: logIn ? .enter : .join)
+        _showSignedInActions = State(initialValue: !logIn)
     }
 
-    private var signedIn: Bool { journey.client?.auth.currentSession != nil }
+    private var signedIn: Bool { showSignedInActions && journey.client?.auth.currentSession != nil }
     private var noteColor: Color { Color(red: 0.93, green: 0.55, blue: 0.52) }
 
     var body: some View {
@@ -74,7 +76,7 @@ struct AccountGate: View {
             Text(title).font(.system(size: 38, weight: .regular, design: .serif)).tracking(-1)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            Text(subtitle).font(.subheadline).foregroundStyle(.white.opacity(0.62))
+            Text(subtitle).font(.subheadline).foregroundStyle(PactPalette.muted)
                 .fixedSize(horizontal: false, vertical: true)
             if journey.recovering {
                 passwordFields(new: true)
@@ -95,11 +97,7 @@ struct AccountGate: View {
                         .font(.subheadline).frame(minHeight: 44).disabled(journey.busy)
                 }
                 apple
-                Button("Look around without an account") {
-                    journey.preview = true
-                    journey.enter()
-                }
-                .font(.footnote).frame(minHeight: 44).disabled(journey.busy)
+
             }
             if let fieldError {
                 Text(fieldError).font(.footnote).foregroundStyle(noteColor).fixedSize(horizontal: false, vertical: true)
@@ -154,9 +152,9 @@ struct AccountGate: View {
     private func modeButton(_ label: String, _ next: Mode) -> some View {
         Button { switchMode(next) } label: {
             Text(label).font(.subheadline.weight(.semibold))
-                .foregroundStyle(mode == next ? Color.white : Color.white.opacity(0.5))
+                .foregroundStyle(mode == next ? PactPalette.ivory : PactPalette.muted)
                 .padding(.bottom, 6)
-                .overlay(alignment: .bottom) { Rectangle().fill(mode == next ? Color.white : .clear).frame(height: 1) }
+                .overlay(alignment: .bottom) { Rectangle().fill(mode == next ? PactPalette.amber : .clear).frame(height: 1) }
                 .frame(minHeight: 44)
         }
         .buttonStyle(.plain)
@@ -181,8 +179,8 @@ struct AccountGate: View {
                 .autocorrectionDisabled()
                 .focused($focused, equals: field)
                 .padding(16)
-                .background(Color(white: 0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.08)))
+                .background(PactPalette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(PactPalette.border))
         }
     }
 
@@ -200,8 +198,8 @@ struct AccountGate: View {
                 .textContentType(type)
                 .focused($focused, equals: field)
                 .padding(16)
-                .background(Color(white: 0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.08)))
+                .background(PactPalette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(PactPalette.border))
         }
     }
 
@@ -216,8 +214,8 @@ struct AccountGate: View {
             .padding(.horizontal, 22).frame(minHeight: 56).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.black)
-        .background(.white, in: Capsule())
+        .foregroundStyle(PactPalette.background)
+        .background(PactPalette.amber, in: Capsule())
         .disabled(journey.busy)
         .opacity(journey.busy ? 0.7 : 1)
     }
@@ -229,7 +227,14 @@ struct AccountGate: View {
             } else if journey.draft.sealed {
                 submit("Save my Pact") { Task { await journey.saveCurrentPact() } }
             } else {
-                submit("Make your Pact") { journey.draft.moment = .commitment }
+                submit("Make your Pact") {
+                    if journey.draft.readyToSign {
+                        journey.draft.moment = .bridge
+                    } else {
+                        journey.draft.inquiry = 0
+                        journey.draft.moment = .interview
+                    }
+                }
             }
         }
     }
@@ -237,7 +242,12 @@ struct AccountGate: View {
     @ViewBuilder private var apple: some View {
         if journey.appleReady == true {
             SignInWithAppleButton(.continue, onRequest: journey.prepare) { result in
-                Task { await journey.authenticate(result) }
+                let loggingIn = mode == .enter
+                Task {
+                    if await journey.authenticate(result, resumeOnboarding: !loggingIn) {
+                        showSignedInActions = true
+                    }
+                }
             }
             .signInWithAppleButtonStyle(.white)
             .frame(height: 54)
@@ -259,7 +269,11 @@ struct AccountGate: View {
         case .enter:
             guard AccountInput.acceptableEmail(email) else { fieldError = "Enter a valid email address."; return }
             guard !password.isEmpty else { fieldError = "Enter your password."; return }
-            Task { await journey.logIn(email: email, password: password) }
+            Task {
+                if await journey.logIn(email: email, password: password) {
+                    showSignedInActions = true
+                }
+            }
         case .reset:
             guard AccountInput.acceptableEmail(email) else { fieldError = "Enter a valid email address."; return }
             Task { await journey.sendReset(email: email) }

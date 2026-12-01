@@ -9,6 +9,7 @@ struct PanicMode: View {
     private var calm: Bool { reduced || appearance.reduceMotion }
     @Environment(PracticeStore.self) private var store
     @Environment(ProfileStore.self) private var profile
+    @State private var showingExercises = false
     @State private var editingWhy = false
     @State private var editingPartner = false
     @State private var started: Date? = .now
@@ -17,32 +18,30 @@ struct PanicMode: View {
     @State private var session: Exercise?
     private var redirects: [(String, String)] { profile.panicRedirects }
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.25)) { clock in
-            let remaining = breathRemaining(at: clock.date)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    HStack {
-                        Text("Panic").font(.headline)
-                        Spacer()
-                        Button("Close") { dismiss() }.frame(minHeight: 44)
-                    }
-                    breath(remaining: remaining, at: clock.date)
-                    why
-                    if profile.triggers.contains("alone") {
-                        reach
-                        energy
-                    } else {
-                        energy
-                        reach
-                    }
-                    moreTime
+        VStack(spacing: 0) {
+            VStack(spacing: 12) {
+                HStack {
+                    Text("Panic").font(.headline)
+                    Spacer()
+                    Button("Close") { dismiss() }.frame(minHeight: 44)
                 }
-                .padding(24)
-                .padding(.bottom, 28)
+                PactSegments(title: "Panic", selection: $showingExercises, first: "Breathe", second: "Exercises")
             }
-            .background(Ink.night)
-            .tint(Ink.mint)
-            .onChange(of: remaining) { _, next in if next == 0 { started = nil } }
+            .padding(.horizontal, 24)
+            .padding(.top, 12)
+            .padding(.bottom, 16)
+
+            if showingExercises {
+                exercises.pactEntrance()
+            } else {
+                breathing.pactEntrance()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(PactAtmosphere())
+        .tint(Ink.mint)
+        .onChange(of: showingExercises) { _, showing in
+            if showing { pause() }
         }
         .onChange(of: phase) { _, next in
             if next != .active { pause() }
@@ -64,6 +63,36 @@ struct PanicMode: View {
         }
     }
 
+    private var breathing: some View {
+        ScrollView {
+            TimelineView(.periodic(from: .now, by: 0.25)) { clock in
+                let remaining = breathRemaining(at: clock.date)
+                breath(remaining: remaining, at: clock.date)
+                    .onChange(of: remaining) { _, next in
+                        if next == 0 {
+                            elapsed = 60
+                            started = nil
+                        }
+                    }
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 30)
+        }
+    }
+
+    private var exercises: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                ExerciseLibrary(intro: nil) { session = $0 }
+                energy
+                why
+                reach
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 28)
+        }
+    }
+
     private func breathRemaining(at date: Date) -> Int {
         let running = started.map { max(0, date.timeIntervalSince($0)) } ?? 0
         return max(0, 60 - Int(elapsed + running))
@@ -81,16 +110,15 @@ struct PanicMode: View {
         let t = elapsed + running
         let beat = t.truncatingRemainder(dividingBy: 10)
         let inhale = beat < 4
-        return VStack(alignment: .leading, spacing: 16) {
-            SectionCaption(text: "Ride out the urge")
-            Text(remaining == 0 ? "Take your time." : inhale ? "Breathe in" : "Breathe out")
+        return VStack(spacing: 16) {
+            Text(remaining == 0 ? "Take your time." : started == nil ? "Paused" : inhale ? "Breathe in" : "Breathe out")
                 .font(.largeTitle).fontDesign(.serif)
             Circle().stroke(Ink.mint.opacity(0.65), lineWidth: 2)
                 .background(Circle().fill(Ink.mint.opacity(0.08)))
                 .scaleEffect(calm || remaining == 0 ? 0.8 : 0.65 + 0.35 * (inhale ? beat / 4 : (10 - beat) / 6))
                 .frame(width: 160, height: 160)
-                .frame(maxWidth: .infinity)
-            Text(remaining == 0 ? "Sixty seconds." : "\(remaining) seconds")
+                .accessibilityHidden(true)
+            Text(remaining == 0 ? "Breathing complete" : "\(remaining) seconds")
                 .font(.title3.monospacedDigit()).foregroundStyle(Ink.muted)
             Button(remaining == 0 ? "Start again" : started == nil ? "Resume" : "Pause") {
                 if remaining == 0 {
@@ -103,7 +131,10 @@ struct PanicMode: View {
                 }
             }
             .buttonStyle(.borderedProminent)
+            .foregroundStyle(PactPalette.background)
+            .controlSize(.large)
         }
+        .frame(maxWidth: .infinity)
     }
 
     private var why: some View {
@@ -164,19 +195,5 @@ struct PanicMode: View {
                 Button("Choose in Profile") { editingPartner = true }.buttonStyle(.bordered)
             }
         }
-    }
-
-    private var moreTime: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Need a little more time?")
-                .font(.title2).fontDesign(.serif)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("Try one of these exercises. Stay as long as you need.")
-                .font(.body)
-                .foregroundStyle(Ink.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            ExerciseLibrary(intro: nil) { session = $0 }
-        }
-        .padding(.top, 8)
     }
 }

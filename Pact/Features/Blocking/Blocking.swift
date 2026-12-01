@@ -14,6 +14,7 @@ import SwiftUI
         var ends: Date?
         var scheduled: Bool
     }
+    private(set) var authorizing = false
     var authorized = false
     var active = false
     var message: String?
@@ -72,6 +73,10 @@ import SwiftUI
         }
         authorized = authorization.authorizationStatus == .approved
         guard authorized else {
+            settings.clearAllSettings()
+            DeviceActivityCenter().stopMonitoring([Self.sessionName])
+            session = nil
+            saveSession()
             active = false
             return
         }
@@ -89,15 +94,20 @@ import SwiftUI
             || settings.shield.webDomainCategories != nil
         active = shields
         if !shields, session != nil {
+            DeviceActivityCenter().stopMonitoring([Self.sessionName])
             session = nil
             saveSession()
         }
     }
     func authorize() async {
+        guard !authorizing else { return }
         guard supported else {
             message = "Screen Time permission is only available on a signed iPhone."
             return
         }
+        authorizing = true
+        defer { authorizing = false }
+        message = nil
         do { try await authorization.requestAuthorization(for: .individual) } catch {
             message = "Screen Time access wasn’t granted. Check Screen Time permissions on this iPhone."
         }
@@ -130,25 +140,28 @@ import SwiftUI
             message = "Choose at least one app, category, or website."
             return
         }
-        apply()
-        guard active else {
-            message = "Shields didn’t turn on. Check Screen Time permission and try again."
+        // Remove an old schedule before setting shields: stopping monitoring may invoke
+        // intervalDidEnd, which clears this named ManagedSettings store.
+        DeviceActivityCenter().stopMonitoring([Self.sessionName])
+        settings.clearAllSettings()
+        session = nil
+        active = false
+        let ends = minutes.map { Date().addingTimeInterval(TimeInterval($0 * 60)) }
+        if let ends, !schedule(until: ends) {
+            saveSession()
+            message = "Couldn’t start a timed session. Try again, or choose Until I stop."
             return
         }
-        let ends = minutes.map { Date().addingTimeInterval(TimeInterval($0 * 60)) }
-        var scheduled = false
-        if let ends {
-            scheduled = schedule(until: ends)
-        } else {
+        apply()
+        guard active else {
             DeviceActivityCenter().stopMonitoring([Self.sessionName])
+            saveSession()
+            message = "Blocking couldn’t start. Check Screen Time permission and try again."
+            return
         }
-        session = Session(started: .now, ends: ends, scheduled: scheduled)
+        session = Session(started: .now, ends: ends, scheduled: ends != nil)
         saveSession()
-        if ends != nil && !scheduled {
-            message = "Blocking is on. Pact couldn’t schedule an automatic end, so this session continues until you stop it."
-        } else {
-            message = nil
-        }
+        message = nil
     }
     func stop() {
         if supported {
@@ -161,11 +174,10 @@ import SwiftUI
         refresh()
     }
     private func schedule(until end: Date) -> Bool {
-        let start = Calendar.current.dateComponents([.hour, .minute, .second], from: .now)
-        let finish = Calendar.current.dateComponents([.hour, .minute, .second], from: end)
+        let start = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: .now)
+        let finish = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: end)
         let schedule = DeviceActivitySchedule(intervalStart: start, intervalEnd: finish, repeats: false)
         let center = DeviceActivityCenter()
-        center.stopMonitoring([Self.sessionName])
         do {
             try center.startMonitoring(Self.sessionName, during: schedule)
             return true
@@ -197,6 +209,7 @@ enum BlockLength: Int, CaseIterable, Identifiable {
 
 struct BlockNowBar: View {
     @Bindable var blocking: Blocking
+    var homepageStyle = false
     var open: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
@@ -204,9 +217,9 @@ struct BlockNowBar: View {
             let label = blocking.remainingLabel(at: timeline.date)
             Button(action: open) {
                 HStack(spacing: 8) {
-                    Image(systemName: "shield.fill")
+                    Image(systemName: homepageStyle ? "checkmark.shield" : "shield.fill")
                         .font(.body.weight(.semibold))
-                    Text("Block Now")
+                    Text(label == nil ? "Block now" : "Blocking")
                         .font(.body.weight(.semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
@@ -217,10 +230,11 @@ struct BlockNowBar: View {
                             .lineLimit(1)
                     }
                 }
-                .foregroundStyle(Platinum.background)
+                .foregroundStyle(homepageStyle ? Platinum.text : Platinum.background)
                 .padding(.horizontal, 18)
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .background(Capsule().fill(Platinum.highlight))
+                .frame(maxWidth: .infinity, minHeight: homepageStyle ? 44 : 52)
+                .background(Capsule().fill(homepageStyle ? Color(rgb: 0x201F1B) : Platinum.highlight))
+                .overlay(Capsule().strokeBorder(homepageStyle ? Color(rgb: 0x37332C) : .clear, lineWidth: 1))
             }
             .buttonStyle(BlockPressStyle(calm: reduceMotion))
             .accessibilityLabel("Block now")
@@ -260,6 +274,7 @@ struct BlockingSettings: View {
 struct BlockingPanel: View {
     @Bindable var blocking: Blocking
     var embedded = false
+    var listOnly = false
     @State private var picker = false
     @State private var length = BlockLength.half
     @Environment(\.dismiss) var dismiss
@@ -283,17 +298,24 @@ struct BlockingPanel: View {
         ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     Image(systemName: "shield").font(.largeTitle).foregroundStyle(Ink.mint)
-                    Text("Block distractions").font(.largeTitle).fontDesign(.serif)
-                    Text(blocking.enforcing ? "Blocking is on for this iPhone." : blocking.idleSubtitle).font(.headline)
-                    requirements
+                    Text(listOnly ? "Block list" : "Block distractions").font(.largeTitle).fontDesign(.serif)
+                    if listOnly {
+                        Text("Choose what Pact blocks during a focus session.")
+                            .foregroundStyle(Ink.muted)
+                        if !blocking.supported { requirements }
+                    } else {
+                        Text(blocking.enforcing ? "Blocking is on for this iPhone." : blocking.idleSubtitle).font(.headline)
+                        requirements
+                    }
                     if blocking.supported && !blocking.authorized {
-                        Button("Allow Screen Time access") { Task { await blocking.authorize() } }
-                            .buttonStyle(.borderedProminent)
+                        Button(blocking.authorizing ? "Requesting access…" : "Allow Screen Time access") { Task { await blocking.authorize() } }
+                            .disabled(blocking.authorizing)
+                            .buttonStyle(.borderedProminent).foregroundStyle(Ink.night)
                     } else if blocking.supported {
                         selection
-                        if blocking.enforcing {
+                        if !listOnly && blocking.enforcing {
                             activeSession
-                        } else {
+                        } else if !listOnly {
                             Text("Duration").font(.headline)
                             VStack(spacing: 0) {
                                 ForEach(BlockLength.allCases) { option in
@@ -309,7 +331,7 @@ struct BlockingPanel: View {
                                 }
                             }
                             Button("Start session") { blocking.start(minutes: length.minutes) }
-                                .buttonStyle(.borderedProminent)
+                                .buttonStyle(.borderedProminent).foregroundStyle(Ink.night)
                                 .disabled(blocking.empty)
                         }
                     }
@@ -317,14 +339,15 @@ struct BlockingPanel: View {
                 }
                 .padding(24).frame(maxWidth: .infinity, alignment: .leading)
         }
+        .pactEntrance()
         .background(Ink.night)
         .familyActivityPicker(isPresented: $picker, selection: $blocking.selection)
     }
 
     private var requirements: some View {
         Text(blocking.supported
-             ? "Pact shields the apps and sites you pick with Screen Time. A timed session also schedules Device Activity so it can end after you leave Pact. Nothing is marked active until the shield is actually on."
-             : "Screen Time blocking needs a signed iPhone with the Family Controls entitlement, Screen Time permission, and Apple’s app picker. ManagedSettings applies the shield. Device Activity ends a timer if Pact isn’t open. This simulator can’t do that, so Pact will not pretend a session is active.")
+             ? "Choose what to block on this iPhone."
+             : "Blocking is available on iPhone. It can’t run in the simulator.")
             .font(.callout).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
     }
 
@@ -361,6 +384,6 @@ struct BlockingPanel: View {
                 ? "Shields stay on until the timer ends, including while Pact is closed."
                 : "Shields are on. Stop the session here if it doesn’t end on its own.")
             .foregroundStyle(Ink.muted)
-        Button("Stop blocking") { blocking.stop() }.buttonStyle(.borderedProminent)
+        Button("Stop blocking") { blocking.stop() }.buttonStyle(.borderedProminent).foregroundStyle(Ink.night)
     }
 }

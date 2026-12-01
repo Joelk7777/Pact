@@ -5,8 +5,8 @@ import CryptoKit
 import Supabase
 
 enum Moment: Int, Codable, CaseIterable {
-    /// Welcome, seven questions, the cinematic line, the signature, then the account.
-    case welcome = 0, interview = 11, bridge = 12, commitment = 2, account = 7
+    /// Welcome → questions → bridge → signature → tour slides → account.
+    case welcome = 0, interview = 11, bridge = 12, commitment = 2, tour = 13, account = 7, beginning = 14, connection = 15, personalize = 16, startJourney = 17
 
     /// Drafts saved on retired screens resume on the closest step in the current flow.
     init(stored: Int) {
@@ -15,7 +15,12 @@ enum Moment: Int, Codable, CaseIterable {
         case Moment.interview.rawValue: self = .interview
         case Moment.bridge.rawValue, 3: self = .bridge
         case Moment.commitment.rawValue, 1: self = .commitment
+        case Moment.tour.rawValue: self = .tour
         case Moment.account.rawValue, 4, 5, 6, 8, 9, 10: self = .account
+        case 14: self = .beginning
+        case 15: self = .connection
+        case 16: self = .personalize
+        case 17: self = .startJourney
         default: self = .welcome
         }
     }
@@ -43,6 +48,11 @@ struct JourneyDraft: Codable {
     var guardianAck = false
     var struggle = ""
     var lastEpisode = ""
+    var usesSuggestedSupportTimes = false
+    var supportReminderMinutes: [Int] = []
+    var loopiColor = "Ivory"
+    var loopiNickname = ""
+    private var questionVersion = 2
     var urgeTimes: [String] = []
     var triggers: [String] = []
     var aim = ""
@@ -67,6 +77,7 @@ struct JourneyDraft: Codable {
 
     private enum CodingKeys: String, CodingKey {
         case moment, ink, inkWidth, inkHeight, intention, sealed, sealedOn, goal, start, target, zone, owner, name, sanctuary
+        case supportReminderMinutes, usesSuggestedSupportTimes, loopiColor, loopiNickname, questionVersion
         case inquiry, arrival, ageBand, guardianAck, struggle, lastEpisode, urgeTimes, triggers, aim
     }
 
@@ -103,9 +114,19 @@ struct JourneyDraft: Codable {
         guardianAck = try values.decodeIfPresent(Bool.self, forKey: .guardianAck) ?? false
         struggle = try values.decodeIfPresent(String.self, forKey: .struggle) ?? ""
         lastEpisode = try values.decodeIfPresent(String.self, forKey: .lastEpisode) ?? ""
+        usesSuggestedSupportTimes = try values.decodeIfPresent(Bool.self, forKey: .usesSuggestedSupportTimes) ?? false
+        supportReminderMinutes = try values.decodeIfPresent([Int].self, forKey: .supportReminderMinutes) ?? []
         urgeTimes = try values.decodeIfPresent([String].self, forKey: .urgeTimes) ?? []
         triggers = try values.decodeIfPresent([String].self, forKey: .triggers) ?? []
         aim = try values.decodeIfPresent(String.self, forKey: .aim) ?? ""
+        loopiColor = try values.decodeIfPresent(String.self, forKey: .loopiColor) ?? "Ivory"
+        loopiNickname = try values.decodeIfPresent(String.self, forKey: .loopiNickname) ?? ""
+        if try values.decodeIfPresent(Int.self, forKey: .questionVersion) == nil, moment == .interview {
+            if inquiry == 0 { inquiry = ageBand.isEmpty ? 0 : (younger ? 2 : 1) }
+            else if inquiry == 1 { inquiry = 0 }
+            else if inquiry == 2 && younger { inquiry = 1 }
+        }
+
     }
 
     func encode(to encoder: Encoder) throws {
@@ -130,9 +151,14 @@ struct JourneyDraft: Codable {
         try values.encode(guardianAck, forKey: .guardianAck)
         try values.encode(struggle, forKey: .struggle)
         try values.encode(lastEpisode, forKey: .lastEpisode)
+        try values.encode(usesSuggestedSupportTimes, forKey: .usesSuggestedSupportTimes)
+        try values.encode(supportReminderMinutes, forKey: .supportReminderMinutes)
         try values.encode(urgeTimes, forKey: .urgeTimes)
         try values.encode(triggers, forKey: .triggers)
         try values.encode(aim, forKey: .aim)
+        try values.encode(loopiColor, forKey: .loopiColor)
+        try values.encode(loopiNickname, forKey: .loopiNickname)
+        try values.encode(questionVersion, forKey: .questionVersion)
     }
 }
 
@@ -305,18 +331,20 @@ final class Journey {
         }
     }
 
-    func logIn(email: String, password: String) async {
-        guard !busy else { return }
-        guard let client else { authFeedback = "Pact isn’t connected to an account service yet."; return }
+    func logIn(email: String, password: String) async -> Bool {
+        guard !busy else { return false }
+        guard let client else { authFeedback = "Pact isn’t connected to an account service yet."; return false }
         let address = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         busy = true
         authFeedback = nil
         defer { busy = false }
         do {
             let session = try await client.auth.signIn(email: address, password: password)
-            try await continueAfterSession(session, client)
+            try await continueAfterSession(session, client, resumeOnboarding: false)
+            return authFeedback == nil
         } catch {
             authFeedback = Self.authMessage(error)
+            return false
         }
     }
 
@@ -396,6 +424,13 @@ final class Journey {
             draft.sanctuary = AppearanceSettings.live.sanctuary
             return
         }
+        #if targetEnvironment(simulator)
+        if client?.auth.currentSession == nil, UserDefaults.standard.bool(forKey: "ReplayOnboardingForRecording") {
+            persistDraft = false
+            draft = JourneyDraft()
+            return
+        }
+        #endif
         #endif
         guard let client, client.auth.currentSession != nil else {
             AppearanceSettings.live.sanctuary = draft.sanctuary
@@ -423,6 +458,9 @@ final class Journey {
             if recovering {
                 setHome(false)
                 draft.moment = .account
+            } else if draft.owner == id && draft.sealed && draft.moment == .account {
+                // Recover local choices if the server saved the Pact before the app closed.
+                enter()
             } else {
                 setHome(true)
                 draft = JourneyDraft()
@@ -435,7 +473,7 @@ final class Journey {
         if draft.sealed && draft.moment == .account { try await finish(id, client) }
     }
 
-    private func continueAfterSession(_ session: Session, _ client: SupabaseClient) async throws {
+    private func continueAfterSession(_ session: Session, _ client: SupabaseClient, resumeOnboarding: Bool = true) async throws {
         guard client.auth.currentSession?.user.id == session.user.id else {
             authFeedback = "Pact didn’t receive a confirmed session."
             return
@@ -445,7 +483,7 @@ final class Journey {
             setHome(false)
             draft.moment = .account
         } else if !confirmed && !home {
-            if draft.sealed {
+            if !resumeOnboarding || draft.sealed {
                 draft.moment = .account
             } else if draft.readyToSign {
                 draft.moment = .commitment
@@ -490,19 +528,23 @@ final class Journey {
         request.nonce = SHA256.hash(data: Data(nonce.utf8)).map { String(format:"%02x",$0) }.joined()
     }
 
-    func authenticate(_ result: Result<ASAuthorization, Error>) async {
-        guard !busy else { return }
-        busy = true; defer { busy = false }
+    func authenticate(_ result: Result<ASAuthorization, Error>, resumeOnboarding: Bool) async -> Bool {
+        guard !busy else { return false }
+        busy = true
+        authFeedback = nil
+        defer { busy = false }
         do {
             let authorization = try result.get()
             guard let client, let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
                   let data = credential.identityToken, let token = String(data:data, encoding:.utf8) else {
-                message = "Apple sign-in is unavailable. Check the app configuration and try again."; return
+                message = "Apple sign-in is unavailable. Check the app configuration and try again."; return false
             }
             let session = try await client.auth.signInWithIdToken(credentials:.init(provider:.apple,idToken:token,nonce:nonce))
-            try await continueAfterSession(session, client)
+            try await continueAfterSession(session, client, resumeOnboarding: resumeOnboarding)
+            return authFeedback == nil
         } catch {
             if (error as NSError).code != ASAuthorizationError.canceled.rawValue { message = "We couldn’t finish sign-in. Your draft is saved. Try again." }
+            return false
         }
     }
 
@@ -600,7 +642,7 @@ final class Journey {
         if args.contains("-onboardingBridge") { return .bridge }
         if args.contains("-onboardingPact") { return .commitment }
         if args.contains("-onboardingHero") { return .bridge }
-        if args.contains("-onboardingTour") { return .account }
+        if args.contains("-onboardingTour") { return .tour }
         if args.contains("-onboardingAccount") { return .account }
         return nil
     }
@@ -610,7 +652,28 @@ final class Journey {
         guard confirmed || preview else { return }
         if preview { ProfileStore.rememberPreview(draft) }
         setHome(true)
-        if confirmed { draft = JourneyDraft() }
+        if confirmed {
+            if draft.sealed, let owner = recordingOwner {
+                let key = "Pact.Loopi.Studio." + owner
+                if UserDefaults.standard.dictionary(forKey: key) == nil {
+                    UserDefaults.standard.set(["Colors": draft.loopiColor], forKey: key)
+                }
+                let nickname = draft.loopiNickname.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !nickname.isEmpty {
+                    UserDefaults.standard.set(String(nickname.prefix(20)), forKey: "Pact.Loopi.Name." + owner)
+                }
+            }
+            let times = draft.supportReminderMinutes
+            if !times.isEmpty {
+                let owner = recordingOwner
+                Task {
+                    _ = await PactReminders.requestAccess()
+                    guard confirmed, recordingOwner == owner else { return }
+                    await PactReminders.applySupport(times)
+                }
+            }
+            draft = JourneyDraft()
+        }
     }
 
     private func setHome(_ value: Bool) {

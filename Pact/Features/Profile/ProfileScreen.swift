@@ -111,12 +111,7 @@ struct ProfileScreen: View {
         ProfilePage(title: "Profile") {
             identity
             if profile.preview { previewPath }
-            stats
-            if profile.preview {
-                Text("Sign in to track streaks and consistency.")
-                    .font(.footnote)
-                    .foregroundStyle(Ink.muted)
-            } else if store.error != nil {
+            if store.error != nil {
                 PracticeStatus()
             }
             if !profile.loaded, let error = profile.error {
@@ -133,20 +128,15 @@ struct ProfileScreen: View {
             SettingsGroup(title: "Your Pact") {
                 SettingsLink(icon: "signature", title: "My Commitments") { CommitmentsScreen() }
                 SettingsDivider()
-                SettingsLink(icon: "heart", title: "My Why", detail: profile.hasWhy ? "Saved" : "Add") { MotivationScreen() }
-                SettingsDivider()
-                SettingsLink(icon: "list.bullet", title: "Your answers", detail: profile.aim.isEmpty ? "Add" : "Saved") { PracticeFocusScreen() }
-                SettingsDivider()
-                SettingsLink(icon: "shield", title: "Blocking Preferences", detail: blockingDetail) { BlockingSettings() }
+                SettingsLink(icon: "shield", title: "Blocking", detail: blockingDetail) { BlockingSettings() }
                 SettingsDivider()
                 SettingsLink(icon: "person.2", title: "Accountability Partner", detail: store.preview ? "Sign in" : (store.state?.partner ?? "None")) { PartnerScreen() }
-                SettingsDivider()
-                SettingsLink(icon: "video", title: "Private Task Recordings") { RecordingLibrary(owner: journey.recordingOwner) }
+
             }
             SettingsGroup(title: "Preferences") {
                 SettingsLink(icon: "bell", title: "Notifications", detail: profile.remindersActive ? "On" : "Off") { NotificationSettingsScreen() }
                 SettingsDivider()
-                SettingsLink(icon: "circle.lefthalf.filled", title: "Appearance", detail: appearance.theme.name) { AppearanceScreen() }
+                SettingsLink(icon: "photo", title: "My Sanctuary", detail: appearance.theme.name) { SanctuarySettingsScreen() }
             }
             SettingsGroup(title: "Support") {
                 SettingsLink(icon: "questionmark.circle", title: "Help & Support") { HelpScreen() }
@@ -203,14 +193,7 @@ struct ProfileScreen: View {
                         .font(.subheadline)
                         .foregroundStyle(Ink.muted)
                 }
-                NavigationLink { EditProfileScreen() } label: {
-                    Text("Edit Profile")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 44)
-                        .background(Ink.raised, in: Capsule())
-                }
-                .buttonStyle(.plain)
+
             }
             Spacer(minLength: 0)
         }
@@ -227,63 +210,8 @@ struct ProfileScreen: View {
             }
             .buttonStyle(.plain)
             .disabled(journey.busy)
-            Text("Preview isn’t an account. Pact won’t show another person’s information, and nothing here is saved to Pact.")
-                .font(.footnote)
-                .foregroundStyle(Ink.muted)
-                .fixedSize(horizontal: false, vertical: true)
+
         }
-    }
-
-    private var stats: some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
-        return layout {
-            stat("Current streak", currentStreak)
-            if !typeSize.isAccessibilitySize { hairline }
-            stat("Longest streak", longestStreak)
-            if !typeSize.isAccessibilitySize { hairline }
-            stat("30-day consistency", consistency)
-        }
-        .padding(.vertical, 16)
-        .padding(.horizontal, typeSize.isAccessibilitySize ? 16 : 6)
-        .background(Ink.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.065)))
-    }
-
-    private func stat(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(value)
-                .font(.title2.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(Ink.text)
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(Ink.muted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .padding(.horizontal, 8)
-    }
-
-    private var hairline: some View {
-        Rectangle().fill(.white.opacity(0.06)).frame(width: 1, height: 36).padding(.top, 4)
-    }
-
-    private var currentStreak: String {
-        guard !store.preview, let state = store.state else { return "—" }
-        return String(state.streak)
-    }
-
-    private var longestStreak: String {
-        guard !store.preview, let state = store.state else { return "—" }
-        return String(state.longest)
-    }
-
-    private var consistency: String {
-        guard !store.preview, let state = store.state else { return "—" }
-        return "\(state.consistency)%"
     }
 
     private var blockingDetail: String {

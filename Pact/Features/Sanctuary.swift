@@ -48,7 +48,7 @@ struct SanctuaryOptionCard: View {
         Button(action: choose) {
             VStack(alignment: .leading, spacing: 0) {
                 Color.clear
-                    .aspectRatio(3 / 4, contentMode: .fit)
+                    .aspectRatio(4 / 3, contentMode: .fit)
                     .overlay { SanctuaryArtwork(artwork: theme.artwork) }
                     .clipped()
                     .overlay(alignment: .topTrailing) {
@@ -66,10 +66,7 @@ struct SanctuaryOptionCard: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Ink.text)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(theme.detail)
-                        .font(.caption)
-                        .foregroundStyle(Ink.muted)
-                        .fixedSize(horizontal: false, vertical: true)
+
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -80,61 +77,12 @@ struct SanctuaryOptionCard: View {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .strokeBorder(selected ? Ink.mint : Ink.line, lineWidth: selected ? 1.5 : 1)
             }
-            .overlay {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(Ink.mint.opacity(selected ? 0.45 : 0), lineWidth: 5)
-                    .blur(radius: selected ? 2 : 0)
-                    .opacity(calm ? 0 : 1)
-            }
             .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(theme.name). \(theme.detail)")
+        .accessibilityLabel(theme.name)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .animation(.easeInOut(duration: calm ? 0.18 : 0.32), value: selected)
-    }
-}
-
-struct SanctuaryHomePreview: View {
-    var theme: SanctuaryTheme
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionCaption(text: "Home preview")
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Days strong")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.78))
-                Text("0")
-                    .font(.system(size: 36, weight: .medium, design: .serif))
-                    .monospacedDigit()
-                    .foregroundStyle(.white)
-                Text("Next milestone · 7 days")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.86))
-                Text("7 days remaining")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.72))
-                Capsule()
-                    .fill(.white.opacity(0.22))
-                    .frame(height: 4)
-                    .overlay(alignment: .leading) {
-                        Capsule().fill(theme.accent).frame(width: 28)
-                    }
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, minHeight: 148, alignment: .bottomLeading)
-            .background {
-                SanctuaryArtwork(artwork: theme.artwork)
-                    .id(theme.id)
-                    .transition(.opacity)
-                LinearGradient(colors: [.black.opacity(0.12), .black.opacity(0.78)], startPoint: .top, endPoint: .bottom)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.08)))
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Preview of Home with \(theme.name). Days strong, next milestone 7 days.")
-        }
     }
 }
 
@@ -149,12 +97,7 @@ struct SanctuarySettingsScreen: View {
 
     var body: some View {
         ProfilePage(title: "My Sanctuary") {
-            Text("The atmosphere of your Pact. You can change it whenever you want.")
-                .font(.subheadline)
-                .foregroundStyle(Ink.muted)
-                .fixedSize(horizontal: false, vertical: true)
             SanctuaryChooser(selected: appearance.sanctuary, calm: calm, choose: select)
-            SanctuaryHomePreview(theme: appearance.theme)
             if let message {
                 Text(message).font(.footnote).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
             }

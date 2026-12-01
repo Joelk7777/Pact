@@ -113,8 +113,20 @@ enum PactReminders {
         return await scheduledIDs()
     }
 
+    static let supportIDs = (0..<3).map { "pact.reminder.support.\($0)" }
+
+    static func applySupport(_ minutes: [Int]) async {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: supportIDs)
+        guard await status() == .authorized else { return }
+        let times = Set(minutes.filter { (0..<1440).contains($0) }).sorted()
+        for (id, time) in zip(supportIDs, times) {
+            try? await center.add(make(id, "A moment for your Pact", "Take a breath and check in with yourself.", time))
+        }
+    }
+
     static func clear() {
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [checkinID, tasksID])
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [checkinID, tasksID] + supportIDs)
     }
 
     private static func make(_ id: String, _ title: String, _ body: String, _ minutes: Int) -> UNNotificationRequest {
@@ -259,64 +271,6 @@ final class ProfileStore {
         return await task.value
     }
 
-    func saveFocus(arrival: String, ageBand: String, guardianAck: Bool, struggle: String, lastEpisode: String, urgeTimes: [String], triggers: [String], aim: String) async -> Bool {
-        let next = (
-            arrival: Self.code(arrival, Inquiry.arrival.map(\.id)),
-            ageBand: Self.code(ageBand, ["13_15", "16_17", "18_24", "25_34", "35_plus"]),
-            guardianAck: guardianAck,
-            struggle: Self.code(struggle, Inquiry.struggle.map(\.id)),
-            lastEpisode: Self.code(lastEpisode, Inquiry.last.map(\.id)),
-            urgeTimes: urgeTimes.filter { Inquiry.times.map(\.id).contains($0) },
-            triggers: triggers.filter { Inquiry.triggers.map(\.id).contains($0) },
-            aim: Self.code(aim, Inquiry.aims.map(\.id))
-        )
-        let minor = next.ageBand == "13_15" || next.ageBand == "16_17"
-        guard !next.arrival.isEmpty, !next.aim.isEmpty, !next.urgeTimes.isEmpty, !next.triggers.isEmpty, !minor || next.guardianAck else {
-            error = minor ? "A parent or guardian needs to agree before these answers can be saved." : "Choose the answers Pact needs, or skip the optional ones."
-            return false
-        }
-        self.arrival = next.arrival
-        self.ageBand = next.ageBand
-        self.guardianAck = minor && next.guardianAck
-        self.struggle = next.struggle
-        self.lastEpisode = next.lastEpisode
-        self.urgeTimes = next.urgeTimes
-        self.triggers = next.triggers
-        self.aim = next.aim
-        if preview {
-            revision += 1
-            return await persistLatest()
-        }
-        guard let client else {
-            error = "Couldn’t save these answers. Check the connection and try again."
-            return false
-        }
-        struct Focus: Encodable {
-            let arrival, age_band, struggle_span, last_episode, aim: String
-            let guardian_ack: Bool
-            let urge_times, urge_triggers: [String]
-        }
-        do {
-            try await client.rpc("set_practice_focus", params: Focus(
-                arrival: next.arrival,
-                age_band: next.ageBand,
-                struggle_span: next.struggle,
-                last_episode: next.lastEpisode,
-                aim: next.aim,
-                guardian_ack: minor && next.guardianAck,
-                urge_times: next.urgeTimes,
-                urge_triggers: next.triggers
-            )).execute()
-            saved = snapshot
-            error = nil
-            return true
-        } catch {
-            adopt(saved)
-            self.error = "Couldn’t save these answers. Check the connection and try again."
-            return false
-        }
-    }
-
     /// Panic leads with the redirect that matches when urges tend to show up.
     var panicRedirects: [(title: String, detail: String)] {
         var items = [
@@ -445,10 +399,6 @@ final class ProfileStore {
         stored.aim = draft.aim
         try? FileManager.default.createDirectory(at: previewFile.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? JSONEncoder().encode(stored).write(to: previewFile, options: [.atomic, .completeFileProtection])
-    }
-
-    private static func code(_ value: String, _ allowed: [String]) -> String {
-        allowed.contains(value) ? value : ""
     }
 
     private func adopt(_ stored: ProfileSnapshot, sanctuaryEpoch captured: Int? = nil) {
