@@ -96,8 +96,10 @@ struct AccountGate: View {
                     Button("Back to log in") { switchMode(.enter) }
                         .font(.subheadline).frame(minHeight: 44).disabled(journey.busy)
                 }
-                apple
-
+                if mode != .reset {
+                    google
+                    apple
+                }
             }
             if let fieldError {
                 Text(fieldError).font(.footnote).foregroundStyle(noteColor).fixedSize(horizontal: false, vertical: true)
@@ -237,6 +239,37 @@ struct AccountGate: View {
                 }
             }
         }
+    }
+
+    private var google: some View {
+        Button {
+            let resumeOnboarding = mode == .join
+            fieldError = nil
+            focused = nil
+            Task {
+                if await journey.authenticateWithGoogle(resumeOnboarding: resumeOnboarding) {
+                    showSignedInActions = true
+                }
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Image("GoogleMark")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 22, height: 22)
+                    .accessibilityHidden(true)
+                Text("Continue with Google")
+                    .font(.body.weight(.medium))
+            }
+            .padding(.horizontal, 18)
+            .frame(minHeight: 54)
+            .foregroundStyle(Color(rgb: 0x1F1F1F))
+            .background(.white, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color(rgb: 0x747775)))
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.plain)
+        .disabled(journey.busy)
     }
 
     @ViewBuilder private var apple: some View {

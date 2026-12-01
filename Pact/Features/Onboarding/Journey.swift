@@ -251,6 +251,7 @@ final class Journey {
     var recovering = false
     var confirmEmail = true
     var appleReady: Bool?
+    var googleReady: Bool?
     private var nonce = ""
     private var authWatch: Task<Void, Never>?
     static let authRedirect = URL(string: "pact://auth")
@@ -292,6 +293,7 @@ final class Journey {
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { appleReady = false; return }
             let settings = try JSONDecoder().decode(AuthProjectSettings.self, from: data)
             appleReady = settings.external.apple
+            googleReady = settings.external.google
             confirmEmail = settings.mailer_autoconfirm != true
         } catch {
             appleReady = false
@@ -548,6 +550,30 @@ final class Journey {
         }
     }
 
+    func authenticateWithGoogle(resumeOnboarding: Bool) async -> Bool {
+        guard !busy else { return false }
+        guard let client, googleReady != false else {
+            message = "Google sign-in is currently unavailable. You can continue with email."
+            return false
+        }
+        busy = true
+        authFeedback = nil
+        defer { busy = false }
+        do {
+            let session = try await client.auth.signInWithOAuth(
+                provider: .google,
+                redirectTo: Self.authRedirect
+            )
+            try await continueAfterSession(session, client, resumeOnboarding: resumeOnboarding)
+            return authFeedback == nil
+        } catch {
+            if (error as? ASWebAuthenticationSessionError)?.code != .canceledLogin {
+                message = "We couldn’t finish Google sign-in. Try again or continue with email."
+            }
+            return false
+        }
+    }
+
     private func finish(_ id: UUID, _ client: SupabaseClient) async throws {
         guard !confirmed else { return }
         struct Values: Encodable {
@@ -683,7 +709,10 @@ final class Journey {
 }
 
 private struct AuthProjectSettings: Decodable {
-    struct External: Decodable { let apple: Bool }
+    struct External: Decodable {
+        let apple: Bool
+        let google: Bool?
+    }
     let external: External
     let mailer_autoconfirm: Bool?
 }
