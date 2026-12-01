@@ -262,11 +262,10 @@ struct AccountGate: View {
                     .font(.body.weight(.medium))
             }
             .padding(.horizontal, 18)
-            .frame(minHeight: 54)
+            .frame(maxWidth: .infinity, minHeight: 54)
             .foregroundStyle(Color(rgb: 0x1F1F1F))
             .background(.white, in: Capsule())
             .overlay(Capsule().strokeBorder(Color(rgb: 0x747775)))
-            .frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain)
         .disabled(journey.busy)
